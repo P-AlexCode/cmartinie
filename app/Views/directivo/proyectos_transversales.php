@@ -1,0 +1,668 @@
+<?php
+declare(strict_types=1);
+
+use App\Core\Security;
+
+$cicloActualNombre = $configColegio['ciclo_nombre'] ?? 'Sin ciclo activo';
+?>
+<div class="content-pad" style="max-width: 1400px;">
+    <div class="page-header">
+        <div>
+            <h3>Diseño de Proyectos Transversales</h3>
+            <p>Configura la metodología ABP, establece las fechas, hitos y vincula el proyecto a las especialidades requeridas.</p>
+        </div>
+    </div>
+
+    <?php if (!empty($flashExito)): ?>
+        <div class="flash-banner success" role="status">
+            <span><?= Security::e($flashExito) ?></span>
+        </div>
+    <?php endif; ?>
+
+    <?php if (!empty($flashError)): ?>
+        <div class="flash-banner error" role="alert">
+            <span><?= Security::e($flashError) ?></span>
+        </div>
+    <?php endif; ?>
+
+    <div class="form-card active">
+        <div class="form-card-header">
+            <h4>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+                Estructura del Nuevo Proyecto ABP
+            </h4>
+        </div>
+
+        <div class="form-card-body">
+            <form action="/directivo/proyectos/crear" method="POST" id="formAltaProyecto" autocomplete="off" onsubmit="return validarAltaProyecto()">
+                <input type="hidden" name="csrf_token" value="<?= Security::e($csrf_token) ?>">
+
+                <div class="section-divider-title">1. Enfoque y Cobertura Académica</div>
+
+                <div class="form-grid-2">
+                    <div class="form-group">
+                        <label for="abpNombre">Nombre del Proyecto <span class="req-star">*</span></label>
+                        <input type="text" class="form-input" name="nombre" id="abpNombre" placeholder="Ej. Desarrollo Sustentable e Innovación" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Ciclo Escolar Institucional</label>
+                        <input type="text" class="form-input" value="<?= Security::e($cicloActualNombre) ?>" disabled style="font-weight: 600; color: var(--accent);">
+                    </div>
+                </div>
+
+                <div class="form-grid-3">
+                    <div class="form-group">
+                        <label for="abpSemestre">Semestre de Aplicación <span class="req-star">*</span></label>
+                        <select class="form-input" name="semestre" id="abpSemestre" onchange="sincronizarGradoAbp()" required>
+                            <option value="1">1° Semestre</option>
+                            <option value="2">2° Semestre</option>
+                            <option value="3">3° Semestre</option>
+                            <option value="4" selected>4° Semestre</option>
+                            <option value="5">5° Semestre</option>
+                            <option value="6">6° Semestre</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="abpGrado">Grado Escolar (Auto) <span class="req-star">*</span></label>
+                        <input type="text" class="form-input" id="abpGrado" value="2° Grado" disabled style="font-weight: 600; color: var(--accent);">
+                    </div>
+                    <div class="form-group">
+                        <label for="abpDocente">Docente Asignado <span class="req-star">*</span></label>
+                        <input type="text" class="form-input" name="docente_ref" id="abpDocente" list="listaDocentesAbp" placeholder="Buscar docente por nombre o clave..." autocomplete="off" required>
+                        <datalist id="listaDocentesAbp">
+                            <?php foreach ($docentes as $doc): ?>
+                                <option value="<?= Security::e($doc['nombre_completo'] . ' (' . $doc['clave_empleado'] . ')') ?>"></option>
+                            <?php endforeach; ?>
+                        </datalist>
+                    </div>
+                </div>
+
+                <div class="form-grid-2">
+                    <div class="form-group">
+                        <label for="abpFechaInicio">Fecha de Inicio del Proyecto <span class="req-star">*</span></label>
+                        <input type="date" class="form-input" name="fecha_inicio" id="abpFechaInicio" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="abpFechaFin">Fecha de Cierre (Entrega Final) <span class="req-star">*</span></label>
+                        <input type="date" class="form-input" name="fecha_fin" id="abpFechaFin" required>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 18px;">
+                    <label>Carrera(s) / Especialidad(es) de Enfoque <span class="req-star">*</span></label>
+                    <span class="input-hint" style="margin-bottom: 6px;">Selecciona las carreras a las que aplica este proyecto.</span>
+                    <div class="chk-group" id="abpCarrerasChecks">
+                        <?php foreach ($carreras as $c): ?>
+                            <label class="chk-label">
+                                <input type="checkbox" name="carreras_ids[]" value="<?= (int)$c['id'] ?>" class="career-chk">
+                                <span class="chk-span">
+                                    <?= Security::e($c['nombre']) ?><?= (int)$c['es_tronco_comun'] === 1 ? ' (Todas)' : '' ?>
+                                </span>
+                            </label>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+
+                <div class="section-divider-title" style="margin-top: 30px;">2. Configuración de Metodología (Hitos/Fases)</div>
+                <div class="form-grid-1" style="max-width: 300px;">
+                    <div class="form-group">
+                        <label for="abpCantidadHitos">Cantidad de Hitos (Fases de Entrega) <span class="req-star">*</span></label>
+                        <select class="form-input" id="abpCantidadHitos" onchange="generarCamposHitos()" required>
+                            <option value="0" disabled selected>Selecciona cantidad...</option>
+                            <option value="3">3 Fases (Mínimo recomendado)</option>
+                            <option value="4">4 Hitos</option>
+                            <option value="5">5 Hitos</option>
+                            <option value="6">6 Hitos</option>
+                            <option value="7">7 Hitos</option>
+                            <option value="8">8 Fases (Máximo permitido)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="hitos-container" id="hitosContainer">
+                    <label style="font-size: 13px; font-weight: 700; color: var(--blue);">Configura el nombre y fecha límite de cada Hito de Evaluación:</label>
+                    <div class="hitos-grid" id="hitosGrid"></div>
+                </div>
+
+                <div style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px;">
+                    <button type="button" class="btn-secondary" onclick="limpiarFormProyecto()">Descartar</button>
+                    <button type="submit" class="btn-primary">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+                        Guardar Proyecto Transversal
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="table-card">
+        <div class="table-toolbar">
+            <h4>Listado de Proyectos ABP Registrados</h4>
+        </div>
+
+        <div class="filter-panel">
+            <div class="search-wrapper">
+                <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                <input type="text" class="form-input search-input" id="searchProjectTable" placeholder="Buscar por proyecto o docente...">
+            </div>
+
+            <select class="form-input" id="filterCareerTable" style="width: auto; min-width: 170px;">
+                <option value="todos">Todas las carreras</option>
+                <?php foreach ($carreras as $c): ?>
+                    <option value="<?= Security::e($c['nombre']) ?>"><?= Security::e($c['nombre']) ?></option>
+                <?php endforeach; ?>
+            </select>
+
+            <select class="form-input" id="filterSemesterTable" style="width: auto; min-width: 170px;">
+                <option value="todos">Todos los semestres</option>
+                <option value="1">1° Semestre</option>
+                <option value="2">2° Semestre</option>
+                <option value="3">3° Semestre</option>
+                <option value="4">4° Semestre</option>
+                <option value="5">5° Semestre</option>
+                <option value="6">6° Semestre</option>
+            </select>
+
+            <div class="export-group">
+                <a href="/directivo/proyectos/exportar" class="btn-export excel" title="Descargar reporte en Excel (CSV)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="16" y2="17"></line></svg>
+                    Excel
+                </a>
+                <a href="/directivo/proyectos/exportar-pdf" class="btn-export excel" title="Imprimir o descargar en PDF">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="16" y2="17"></line></svg>
+                    PDF
+                </a>
+            </div>
+        </div>
+
+        <form action="/directivo/proyectos/baja-masiva" method="POST" id="bulkProyectosForm" onsubmit="return confirmarBajaMasivaProyectos()">
+            <input type="hidden" name="csrf_token" value="<?= Security::e($csrf_token) ?>">
+            <div id="bulkProyectosHidden"></div>
+
+            <div class="bulk-actions-bar" id="bulkActionsBar">
+                <p>Has seleccionado <span id="selectedCountText">0</span> proyecto(s)</p>
+                <button type="submit" class="btn-bulk-danger">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>
+                    Desactivar seleccionados
+                </button>
+            </div>
+        </form>
+
+        <div style="overflow-x: auto;">
+            <table class="classes-table" id="tablaProyectos">
+                <thead>
+                    <tr>
+                        <th class="checkbox-cell">
+                            <input type="checkbox" id="selectAllCheckbox" onchange="toggleSelectAll(this)">
+                        </th>
+                        <th>Nombre del Proyecto</th>
+                        <th>Semestre</th>
+                        <th>Docente</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($proyectos)): ?>
+                        <tr>
+                            <td colspan="6" class="empty-box">Aún no hay proyectos transversales registrados en el ciclo actual.</td>
+                        </tr>
+                    <?php else: ?>
+                        <?php foreach ($proyectos as $p): ?>
+                            <?php
+                            $activo = (int)$p['activo'] === 1;
+                            $carrerasNombres = implode(',', array_map(fn($c) => $c['nombre'], $p['carreras']));
+                            $carrerasJson = json_encode($p['carreras'], JSON_UNESCAPED_UNICODE) ?: '[]';
+                            $hitosJson    = json_encode($p['hitos'], JSON_UNESCAPED_UNICODE) ?: '[]';
+                            $docLabel     = $p['docente_nombre'] . ' (' . $p['docente_clave'] . ')';
+                            ?>
+                            <tr class="<?= $activo ? '' : 'row-baja' ?>"
+                                data-id="<?= (int)$p['id'] ?>"
+                                data-nombre="<?= Security::e($p['nombre']) ?>"
+                                data-career="<?= Security::e($carrerasNombres) ?>"
+                                data-careers-json="<?= Security::e($carrerasJson) ?>"
+                                data-semester="<?= (int)$p['semestre'] ?>"
+                                data-grado="<?= (int)$p['grado'] ?>° Grado"
+                                data-docente-label="<?= Security::e($docLabel) ?>"
+                                data-fecha-inicio="<?= Security::e($p['fecha_inicio']) ?>"
+                                data-fecha-fin="<?= Security::e($p['fecha_fin']) ?>"
+                                data-hitos-json="<?= Security::e($hitosJson) ?>">
+                                <td class="checkbox-cell">
+                                    <input type="checkbox" class="row-checkbox" value="<?= (int)$p['id'] ?>" onchange="actualizarEstadoBulkBar()">
+                                </td>
+                                <td class="col-nombre" style="font-weight: 700; color: var(--text-dark);">
+                                    <?= Security::e($p['nombre']) ?>
+                                </td>
+                                <td class="col-semestre">
+                                    <span class="grade-pill"><?= (int)$p['semestre'] ?>° Semestre</span>
+                                </td>
+                                <td class="col-docente"><?= Security::e($p['docente_nombre']) ?></td>
+                                <td class="col-status">
+                                    <?php if (!$activo): ?>
+                                        <span class="status-pill baja">Baja</span>
+                                    <?php elseif ($p['estado'] === 'concluido'): ?>
+                                        <span class="status-pill" style="background: rgba(124, 58, 237, 0.12); color: var(--purple);">Concluido</span>
+                                    <?php else: ?>
+                                        <span class="status-pill activo">Activo</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <div class="table-actions">
+                                        <button type="button" class="btn-table-action view" onclick="abrirModalDetalles(this)" title="Ver Detalles y Cronograma">
+                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                        </button>
+                                        <button type="button" class="btn-table-action edit" onclick="abrirModalEditarProyecto(this)" title="Editar Proyecto">
+                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                                        </button>
+                                        <form action="/directivo/proyectos/estado" method="POST" style="margin: 0;">
+                                            <input type="hidden" name="csrf_token" value="<?= Security::e($csrf_token) ?>">
+                                            <input type="hidden" name="proyecto_id" value="<?= (int)$p['id'] ?>">
+                                            <button type="submit" class="btn-table-action <?= $activo ? 'baja' : 'reactivar' ?>" title="<?= $activo ? 'Dar de Baja' : 'Reactivar' ?>">
+                                                <?php if ($activo): ?>
+                                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>
+                                                <?php else: ?>
+                                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                                                <?php endif; ?>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="modal-overlay" id="viewProjectModal">
+    <div class="modal-card" style="max-width: 520px;">
+        <div class="modal-header">
+            <div>
+                <h4 id="detProyectoNombre" style="color: var(--blue);">Nombre del Proyecto</h4>
+                <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Detalles y Cronograma</p>
+            </div>
+            <button type="button" class="icon-btn" onclick="cerrarModalDetalles()">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+        <div class="modal-body">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; background: rgba(71, 85, 105, 0.04); padding: 15px; border-radius: 12px; border: 1px solid var(--border); margin-bottom: 10px;">
+                <div>
+                    <span style="font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">Docente Asignado</span>
+                    <p id="detDocente" style="font-size: 13.5px; font-weight: 600; color: var(--text-dark); margin-top: 2px;"></p>
+                </div>
+                <div>
+                    <span style="font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">Semestre / Grado</span>
+                    <p id="detUbicacion" style="font-size: 13.5px; font-weight: 600; color: var(--text-dark); margin-top: 2px;"></p>
+                </div>
+                <div style="grid-column: span 2;">
+                    <span style="font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">Periodo de Ejecución</span>
+                    <p id="detFechas" style="font-size: 13.5px; font-weight: 600; color: var(--text-dark); margin-top: 2px;"></p>
+                </div>
+                <div style="grid-column: span 2;">
+                    <span style="font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">Carreras Vinculadas</span>
+                    <div id="detCarreras" style="margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px;"></div>
+                </div>
+            </div>
+
+            <div class="section-divider-title" style="margin-top: 10px; margin-bottom: 16px;">Cronograma de Entregas</div>
+            <div class="timeline" id="detTimeline"></div>
+        </div>
+    </div>
+</div>
+
+<div class="modal-overlay" id="editProjectModal">
+    <form class="modal-card" action="/directivo/proyectos/editar" method="POST" onsubmit="return validarEdicionProyecto()">
+        <input type="hidden" name="csrf_token" value="<?= Security::e($csrf_token) ?>">
+        <input type="hidden" name="proyecto_id" id="editAbpId">
+
+        <div class="modal-header">
+            <h4>Editar Proyecto Transversal</h4>
+            <button type="button" class="icon-btn" onclick="cerrarModalEditarProyecto()">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label for="editAbpNombre">Nombre del Proyecto</label>
+                <input type="text" class="form-input" name="nombre" id="editAbpNombre" required>
+            </div>
+
+            <div class="form-grid-2" style="margin-bottom: 0;">
+                <div class="form-group">
+                    <label for="editAbpSemestre">Semestre</label>
+                    <select class="form-input" name="semestre" id="editAbpSemestre" onchange="sincronizarGradoEditarModal()" required>
+                        <option value="1">1° Semestre</option>
+                        <option value="2">2° Semestre</option>
+                        <option value="3">3° Semestre</option>
+                        <option value="4">4° Semestre</option>
+                        <option value="5">5° Semestre</option>
+                        <option value="6">6° Semestre</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="editAbpGrado">Grado (Auto)</label>
+                    <input type="text" class="form-input" id="editAbpGrado" disabled style="font-weight: 600; color: var(--accent);">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label>Carrera(s) / Especialidad(es) de Enfoque</label>
+                <div class="chk-group" id="editAbpCarrerasChecks">
+                    <?php foreach ($carreras as $c): ?>
+                        <label class="chk-label">
+                            <input type="checkbox" name="carreras_ids[]" value="<?= (int)$c['id'] ?>" class="edit-career-chk">
+                            <span class="chk-span"><?= Security::e($c['nombre']) ?></span>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
+            <div class="form-grid-3" style="margin-bottom: 0;">
+                <div class="form-group">
+                    <label for="editAbpDocente">Docente</label>
+                    <input type="text" class="form-input" name="docente_ref" id="editAbpDocente" list="listaDocentesAbp" placeholder="Buscar docente..." required>
+                </div>
+                <div class="form-group">
+                    <label for="editAbpFechaInicio">Fecha Inicio</label>
+                    <input type="date" class="form-input" name="fecha_inicio" id="editAbpFechaInicio" required>
+                </div>
+                <div class="form-group">
+                    <label for="editAbpFechaFin">Fecha Cierre</label>
+                    <input type="date" class="form-input" name="fecha_fin" id="editAbpFechaFin" required>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label>Edición de Hitos (Fases de Entrega)</label>
+                <div class="hitos-grid" id="editHitosGrid" style="margin-top: 8px; padding: 15px; background: rgba(2, 132, 199, 0.03); border: 1px dashed rgba(2, 132, 199, 0.3); border-radius: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));"></div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn-secondary" onclick="cerrarModalEditarProyecto()">Cancelar</button>
+            <button type="submit" class="btn-primary">Guardar Cambios</button>
+        </div>
+    </form>
+</div>
+
+<script>
+    function formatDateEs(dateStr) {
+        if (!dateStr) return 'Sin fecha';
+        const meses = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+        const d = new Date(dateStr + 'T00:00:00');
+        if (Number.isNaN(d.getTime())) return dateStr;
+        return `${String(d.getDate()).padStart(2, '0')} de ${meses[d.getMonth()]}, ${d.getFullYear()}`;
+    }
+
+    function obtenerGradoPorSemestre(sem) {
+        const n = parseInt(sem, 10) || 1;
+        if (n <= 2) return '1° Grado';
+        if (n <= 4) return '2° Grado';
+        return '3° Grado';
+    }
+
+    function sincronizarGradoAbp() {
+        document.getElementById('abpGrado').value = obtenerGradoPorSemestre(document.getElementById('abpSemestre').value);
+    }
+
+    function sincronizarGradoEditarModal() {
+        document.getElementById('editAbpGrado').value = obtenerGradoPorSemestre(document.getElementById('editAbpSemestre').value);
+    }
+
+    function generarCamposHitos() {
+        const cantidad  = parseInt(document.getElementById('abpCantidadHitos').value, 10) || 0;
+        const container = document.getElementById('hitosContainer');
+        const grid      = document.getElementById('hitosGrid');
+        grid.innerHTML  = '';
+
+        if (cantidad > 0) {
+            container.classList.add('active');
+            for (let i = 1; i <= cantidad; i++) {
+                const box = document.createElement('div');
+                box.className = 'hito-box';
+
+                const lbl = document.createElement('label');
+                lbl.textContent = `Hito ${i}`;
+
+                const inpNom = document.createElement('input');
+                inpNom.type = 'text';
+                inpNom.name = 'hito_nombres[]';
+                inpNom.className = 'form-input';
+                inpNom.placeholder = 'Nombre de la fase...';
+                inpNom.required = true;
+
+                const inpFec = document.createElement('input');
+                inpFec.type = 'date';
+                inpFec.name = 'hito_fechas[]';
+                inpFec.className = 'form-input';
+                inpFec.required = true;
+
+                box.appendChild(lbl);
+                box.appendChild(inpNom);
+                box.appendChild(inpFec);
+                grid.appendChild(box);
+            }
+        } else {
+            container.classList.remove('active');
+        }
+    }
+
+    function limpiarFormProyecto() {
+        document.getElementById('formAltaProyecto').reset();
+        document.getElementById('hitosContainer').classList.remove('active');
+        document.getElementById('hitosGrid').innerHTML = '';
+        sincronizarGradoAbp();
+    }
+
+    function validarAltaProyecto() {
+        const carreras = document.querySelectorAll('.career-chk:checked').length;
+        const cantidad = parseInt(document.getElementById('abpCantidadHitos').value, 10) || 0;
+        if (carreras === 0) {
+            alert('Selecciona al menos una carrera o Tronco Común para este proyecto.');
+            return false;
+        }
+        if (cantidad < 3 || cantidad > 8) {
+            alert('Selecciona entre 3 y 8 hitos y completa sus nombres y fechas.');
+            return false;
+        }
+        return true;
+    }
+
+    function validarEdicionProyecto() {
+        const carreras = document.querySelectorAll('.edit-career-chk:checked').length;
+        if (carreras === 0) {
+            alert('El proyecto debe conservar al menos una carrera seleccionada.');
+            return false;
+        }
+        return true;
+    }
+
+    function abrirModalDetalles(btn) {
+        const tr = btn.closest('tr');
+
+        document.getElementById('detProyectoNombre').textContent = tr.getAttribute('data-nombre') || '';
+        document.getElementById('detDocente').textContent        = tr.querySelector('.col-docente').innerText.trim();
+        document.getElementById('detUbicacion').textContent      = `${tr.getAttribute('data-grado')} - ${tr.getAttribute('data-semester')}° Semestre`;
+
+        const fIni = tr.getAttribute('data-fecha-inicio') || '';
+        const fFin = tr.getAttribute('data-fecha-fin') || '';
+        document.getElementById('detFechas').textContent = `Del ${formatDateEs(fIni)} al ${formatDateEs(fFin)}`;
+
+        const contCarreras = document.getElementById('detCarreras');
+        contCarreras.innerHTML = '';
+        let carreras = [];
+        try { carreras = JSON.parse(tr.getAttribute('data-careers-json') || '[]'); } catch {}
+
+        carreras.forEach((c) => {
+            const pill = document.createElement('span');
+            pill.className = 'det-career-pill' + (c.es_tronco ? ' tronco' : '');
+            pill.textContent = c.nombre;
+            contCarreras.appendChild(pill);
+        });
+
+        const timeline = document.getElementById('detTimeline');
+        timeline.innerHTML = '';
+        let hitos = [];
+        try { hitos = JSON.parse(tr.getAttribute('data-hitos-json') || '[]'); } catch {}
+
+        hitos.forEach((h, idx) => {
+            const item = document.createElement('div');
+            item.className = 'timeline-item';
+
+            const dt = document.createElement('div');
+            dt.className = 'timeline-date';
+            dt.textContent = formatDateEs(h.fecha);
+
+            const tt = document.createElement('div');
+            tt.className = 'timeline-title';
+            tt.textContent = `${idx + 1}. ${h.nombre}`;
+
+            item.appendChild(dt);
+            item.appendChild(tt);
+            timeline.appendChild(item);
+        });
+
+        document.getElementById('viewProjectModal').classList.add('active');
+    }
+
+    function cerrarModalDetalles() {
+        document.getElementById('viewProjectModal').classList.remove('active');
+    }
+
+    function abrirModalEditarProyecto(btn) {
+        const tr = btn.closest('tr');
+
+        document.getElementById('editAbpId').value          = tr.getAttribute('data-id');
+        document.getElementById('editAbpNombre').value      = tr.getAttribute('data-nombre') || '';
+        document.getElementById('editAbpSemestre').value    = tr.getAttribute('data-semester') || '4';
+        document.getElementById('editAbpGrado').value       = tr.getAttribute('data-grado') || '2° Grado';
+        document.getElementById('editAbpDocente').value     = tr.getAttribute('data-docente-label') || '';
+        document.getElementById('editAbpFechaInicio').value = tr.getAttribute('data-fecha-inicio') || '';
+        document.getElementById('editAbpFechaFin').value    = tr.getAttribute('data-fecha-fin') || '';
+
+        let carreras = [];
+        try { carreras = JSON.parse(tr.getAttribute('data-careers-json') || '[]'); } catch {}
+        const idsSeleccionados = carreras.map((c) => Number(c.id));
+
+        document.querySelectorAll('.edit-career-chk').forEach((cb) => {
+            cb.checked = idsSeleccionados.includes(Number(cb.value));
+        });
+
+        const grid = document.getElementById('editHitosGrid');
+        grid.innerHTML = '';
+        let hitos = [];
+        try { hitos = JSON.parse(tr.getAttribute('data-hitos-json') || '[]'); } catch {}
+
+        hitos.forEach((h, idx) => {
+            const box = document.createElement('div');
+            box.className = 'hito-box';
+
+            const lbl = document.createElement('label');
+            lbl.textContent = `Hito ${idx + 1}`;
+
+            const hid = document.createElement('input');
+            hid.type = 'hidden';
+            hid.name = 'hito_ids[]';
+            hid.value = String(h.id || 0);
+
+            const inpNom = document.createElement('input');
+            inpNom.type = 'text';
+            inpNom.name = 'hito_nombres[]';
+            inpNom.className = 'form-input';
+            inpNom.value = h.nombre || '';
+            inpNom.required = true;
+
+            const inpFec = document.createElement('input');
+            inpFec.type = 'date';
+            inpFec.name = 'hito_fechas[]';
+            inpFec.className = 'form-input';
+            inpFec.value = h.fecha || '';
+            inpFec.required = true;
+
+            box.appendChild(lbl);
+            box.appendChild(hid);
+            box.appendChild(inpNom);
+            box.appendChild(inpFec);
+            grid.appendChild(box);
+        });
+
+        document.getElementById('editProjectModal').classList.add('active');
+    }
+
+    function cerrarModalEditarProyecto() {
+        document.getElementById('editProjectModal').classList.remove('active');
+    }
+
+    function toggleSelectAll(source) {
+        const visibleBoxes = document.querySelectorAll('#tablaProyectos tbody tr:not([style*="display: none"]) .row-checkbox');
+        visibleBoxes.forEach((cb) => { cb.checked = source.checked; });
+        actualizarEstadoBulkBar();
+    }
+
+    function actualizarEstadoBulkBar() {
+        const selectedBoxes = document.querySelectorAll('#tablaProyectos tbody .row-checkbox:checked');
+        const bulkBar = document.getElementById('bulkActionsBar');
+        const hiddenContainer = document.getElementById('bulkProyectosHidden');
+
+        document.getElementById('selectedCountText').textContent = selectedBoxes.length;
+        bulkBar.style.display = selectedBoxes.length > 0 ? 'flex' : 'none';
+
+        hiddenContainer.innerHTML = '';
+        selectedBoxes.forEach((cb) => {
+            const inp = document.createElement('input');
+            inp.type = 'hidden';
+            inp.name = 'proyecto_ids[]';
+            inp.value = cb.value;
+            hiddenContainer.appendChild(inp);
+        });
+
+        if (selectedBoxes.length === 0) {
+            document.getElementById('selectAllCheckbox').checked = false;
+        }
+    }
+
+    function confirmarBajaMasivaProyectos() {
+        const count = document.querySelectorAll('#tablaProyectos tbody .row-checkbox:checked').length;
+        if (count === 0) return false;
+        return confirm(`Estás a punto de desactivar ${count} proyecto(s). ¿Deseas continuar?`);
+    }
+
+    const searchInput    = document.getElementById('searchProjectTable');
+    const careerFilter   = document.getElementById('filterCareerTable');
+    const semesterFilter = document.getElementById('filterSemesterTable');
+
+    function filtrarTablaProyectos() {
+        const query    = searchInput.value.toLowerCase().trim();
+        const career   = careerFilter.value;
+        const semester = semesterFilter.value;
+        const rows     = document.querySelectorAll('#tablaProyectos tbody tr');
+
+        rows.forEach((row) => {
+            if (!row.hasAttribute('data-career')) return;
+            const text        = row.textContent.toLowerCase();
+            const rowCareers  = (row.getAttribute('data-career') || '').split(',');
+            const rowSemester = row.getAttribute('data-semester');
+
+            const matchesSearch   = text.includes(query);
+            const matchesCareer   = career === 'todos' || rowCareers.includes(career);
+            const matchesSemester = semester === 'todos' || rowSemester === semester;
+
+            row.style.display = (matchesSearch && matchesCareer && matchesSemester) ? '' : 'none';
+            if (row.style.display === 'none') {
+                const cb = row.querySelector('.row-checkbox');
+                if (cb) cb.checked = false;
+            }
+        });
+
+        document.getElementById('selectAllCheckbox').checked = false;
+        actualizarEstadoBulkBar();
+    }
+
+    searchInput.addEventListener('input', filtrarTablaProyectos);
+    careerFilter.addEventListener('change', filtrarTablaProyectos);
+    semesterFilter.addEventListener('change', filtrarTablaProyectos);
+
+    document.addEventListener('DOMContentLoaded', sincronizarGradoAbp);
+</script>
