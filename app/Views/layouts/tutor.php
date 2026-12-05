@@ -34,6 +34,7 @@ $csrfToken     = $csrf_token ?? Security::csrfToken();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?= Security::e($csrfToken) ?>">
     <title><?= Security::e($tituloPagina ?? 'Portal Familiar - Colegio Martinie') ?></title>
     <link rel="stylesheet" href="<?= Security::e(Theme::asset('/assets/css/app.css')) ?>">
     <link rel="stylesheet" href="<?= Security::e(Theme::asset('/assets/css/tutor.css')) ?>">
@@ -41,7 +42,17 @@ $csrfToken     = $csrf_token ?? Security::csrfToken();
     <?= Theme::renderFavicon($configColegio) ?>
 </head>
 <body>
-    <script>if (localStorage.getItem('martinie_theme') === 'dark') document.body.classList.add('dark-mode');</script>
+    <script>
+        (function () {
+            var temaDb = <?= !empty($_SESSION['usuario']['tema_oscuro']) ? 'true' : 'false' ?>;
+            if (temaDb) {
+                document.body.classList.add('dark-mode');
+                localStorage.setItem('martinie_theme', 'dark');
+            } else {
+                localStorage.setItem('martinie_theme', 'light');
+            }
+        })();
+    </script>
 
     <aside class="sidebar" id="sidebar">
         <div class="logo-container">

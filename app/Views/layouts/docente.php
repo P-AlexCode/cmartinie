@@ -37,6 +37,7 @@ $clasesAbierto    = $paginaActiva === 'clase';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?= Security::e($csrfToken) ?>">
     <title><?= Security::e($tituloPagina ?? 'Portal Docente - Colegio Martinie') ?></title>
     <link rel="stylesheet" href="<?= Security::e(Theme::asset('/assets/css/app.css')) ?>">
     <link rel="stylesheet" href="<?= Security::e(Theme::asset('/assets/css/docente.css')) ?>">
@@ -44,7 +45,17 @@ $clasesAbierto    = $paginaActiva === 'clase';
     <?= Theme::renderFavicon($configColegio) ?>
 </head>
 <body>
-    <script>if (localStorage.getItem('martinie_theme') === 'dark') document.body.classList.add('dark-mode');</script>
+    <script>
+        (function () {
+            var temaDb = <?= !empty($_SESSION['usuario']['tema_oscuro']) ? 'true' : 'false' ?>;
+            if (temaDb) {
+                document.body.classList.add('dark-mode');
+                localStorage.setItem('martinie_theme', 'dark');
+            } else {
+                localStorage.setItem('martinie_theme', 'light');
+            }
+        })();
+    </script>
 
     <aside class="sidebar" id="sidebar">
         <div class="logo-container">
@@ -90,6 +101,9 @@ $clasesAbierto    = $paginaActiva === 'clase';
 
             <a href="/docente/revision" class="nav-item <?= $paginaActiva === 'revision' ? 'active' : '' ?>">Fila de revisión</a>
             <a href="/docente/proyectos" class="nav-item <?= $paginaActiva === 'proyectos' ? 'active' : '' ?>">Proyectos ABP</a>
+            <a href="/docente/equipos" class="nav-item <?= $paginaActiva === 'equipos' ? 'active' : '' ?>">Equipos de trabajo</a>
+            <a href="/docente/rubricas" class="nav-item <?= $paginaActiva === 'rubricas' ? 'active' : '' ?>">Rúbricas analíticas</a>
+            <a href="/docente/participacion" class="nav-item <?= $paginaActiva === 'participacion' ? 'active' : '' ?>">Participación en aula</a>
             <a href="/docente/historial" class="nav-item <?= $paginaActiva === 'historial' ? 'active' : '' ?>">Historial de evaluación</a>
         </div>
 

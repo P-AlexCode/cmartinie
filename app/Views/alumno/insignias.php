@@ -24,6 +24,12 @@ $svgEmblemas = [
 ];
 ?>
 <div class="content-pad" style="max-width: 1250px;">
+<?php if (!empty($flashExito)): ?>
+    <div class="flash-banner success" role="status"><?= Security::e($flashExito) ?></div>
+<?php endif; ?>
+<?php if (!empty($flashError)): ?>
+    <div class="flash-banner error" role="alert"><?= Security::e($flashError) ?></div>
+<?php endif; ?>
 
     <div class="level-hero">
         <div class="level-hero-left">
@@ -140,6 +146,36 @@ $svgEmblemas = [
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
                                 Obtenida el <?= Security::e($ins['fecha_obtenida']) ?>
                             </div>
+                            <?php $esVisible = (int)($ins['visible_en_perfil'] ?? 1) === 1; ?>
+                            <form action="/alumno/insignias/visibilidad" method="POST" style="margin-top: 10px;" onclick="event.stopPropagation();">
+                                <input type="hidden" name="csrf_token" value="<?= Security::e($csrf_token) ?>">
+                                <input type="hidden" name="insignia_id" value="<?= (int)$ins['id'] ?>">
+                                <button type="submit" class="btn-action-outline" style="padding: 5px 10px; font-size: 11.5px; width: 100%; justify-content: center;">
+                                    <?= $esVisible ? 'Visible en perfil (Ocultar)' : 'Oculta en perfil (Mostrar)' ?>
+                                </button>
+                            </form>
+                            <?php $estadoCanje = $ins['canje_estado'] ?? null; ?>
+                            <div style="margin-top: 8px;" onclick="event.stopPropagation();">
+                                <?php if ($estadoCanje === 'aplicado'): ?>
+                                    <span class="badge completed" style="width: 100%; justify-content: center;">
+                                        Beneficio aplicado<?= !empty($ins['canje_materia_nombre']) ? ' · ' . Security::e($ins['canje_materia_nombre']) : '' ?>
+                                    </span>
+                                <?php elseif ($estadoCanje === 'solicitado'): ?>
+                                    <span class="badge in-review" style="width: 100%; justify-content: center;">
+                                        Canje en revisión
+                                    </span>
+                                <?php else: ?>
+                                    <button type="button"
+                                            class="btn-action-primary"
+                                            style="padding: 6px 10px; font-size: 11.5px; width: 100%; justify-content: center;"
+                                            data-ins-id="<?= (int)$ins['id'] ?>"
+                                            data-ins-nombre="<?= Security::e($ins['nombre']) ?>"
+                                            data-ins-beneficio="<?= Security::e($ins['beneficio_texto']) ?>"
+                                            onclick="abrirModalCanje(this)">
+                                        <?= $estadoCanje === 'rechazado' ? 'Volver a solicitar canje' : 'Solicitar beneficio' ?>
+                                    </button>
+                                <?php endif; ?>
+                            </div>
                         </div>
                     </div>
                 <?php endforeach; ?>
@@ -210,6 +246,41 @@ $svgEmblemas = [
     </div>
 </div>
 
+<div class="modal-overlay" id="canjeModal">
+    <form class="modal-card" action="/alumno/insignias/canjear" method="POST" style="max-width: 460px;">
+        <input type="hidden" name="csrf_token" value="<?= Security::e($csrf_token) ?>">
+        <input type="hidden" name="insignia_id" id="canjeInsigniaId">
+
+        <button type="button" class="modal-close" onclick="cerrarModalCanje()" aria-label="Cerrar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+
+        <h3 style="font-size: 19px; font-weight: 800; color: var(--text-dark); margin-bottom: 6px;">Solicitar Canje de Beneficio</h3>
+        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 14px;">
+            Insignia: <strong id="canjeInsigniaNombre"></strong>
+        </p>
+
+        <div class="benefit-tag" id="canjeBeneficioTexto" style="margin-bottom: 16px;"></div>
+
+        <div class="form-group">
+            <label for="canjeMateriaSelect">¿En qué clase deseas aplicar este beneficio?</label>
+            <select class="form-control" name="materia_grupo_id" id="canjeMateriaSelect">
+                <option value="0">Aplicación general / Coordinación Académica</option>
+                <?php foreach ($clasesMenu as $cm): ?>
+                    <option value="<?= (int)$cm['id'] ?>">
+                        <?= Security::e($cm['nombre'] . ' — Grupo ' . $cm['grupo_codigo']) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+
+        <div style="display: flex; gap: 10px; margin-top: 18px;">
+            <button type="button" class="btn-action-outline" style="flex: 1; justify-content: center;" onclick="cerrarModalCanje()">Cancelar</button>
+            <button type="submit" class="btn-action-primary" style="flex: 1; justify-content: center;">Enviar solicitud</button>
+        </div>
+    </form>
+</div>
+
 <script>
     function filtrarInsignias(tipo, btn) {
         document.querySelectorAll('.filter-tab').forEach((b) => b.classList.remove('active'));
@@ -237,5 +308,21 @@ $svgEmblemas = [
     window.addEventListener('click', (e) => {
         const modal = document.getElementById('badgeModal');
         if (e.target === modal) cerrarModalInsignia();
+    });
+
+    function abrirModalCanje(btn) {
+        document.getElementById('canjeInsigniaId').value            = btn.getAttribute('data-ins-id') || '';
+        document.getElementById('canjeInsigniaNombre').textContent  = btn.getAttribute('data-ins-nombre') || '';
+        document.getElementById('canjeBeneficioTexto').textContent  = 'Beneficio: ' + (btn.getAttribute('data-ins-beneficio') || '');
+        document.getElementById('canjeModal').classList.add('active');
+    }
+
+    function cerrarModalCanje() {
+        document.getElementById('canjeModal').classList.remove('active');
+    }
+
+    window.addEventListener('click', (e) => {
+        const cm = document.getElementById('canjeModal');
+        if (e.target === cm) cerrarModalCanje();
     });
 </script>

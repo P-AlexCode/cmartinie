@@ -18,13 +18,15 @@ class DirectivoPresenter
 
     public function dashboard(): void
     {
-        $base = $this->datosBaseLayout('dashboard', 'Dashboard Analítico - Colegio Martinie', 'PANEL DE COORDINACIÓN');
-        $cicloId = isset($base['configColegio']['ciclo_actual_id']) && $base['configColegio']['ciclo_actual_id'] !== null
-            ? (int)$base['configColegio']['ciclo_actual_id']
+        $config  = $this->model->obtenerConfiguracionColegio();
+        $cicloId = isset($config['ciclo_actual_id']) && $config['ciclo_actual_id'] !== null
+            ? (int)$config['ciclo_actual_id']
             : null;
 
-        $resumen = $this->model->obtenerResumenDashboard($cicloId);
+        $this->ejecutarEscaneoConThrottle($cicloId);
 
+        $base         = $this->datosBaseLayout('dashboard', 'Dashboard Analítico - Colegio Martinie', 'PANEL DE COORDINACIÓN');
+        $resumen      = $this->model->obtenerResumenDashboard($cicloId);
         $dominioMedio = $this->mapearDominio((float)$resumen['promedio_institucional'], $resumen['promedio_institucional'] > 0);
 
         $topMaterias = [];
@@ -32,11 +34,11 @@ class DirectivoPresenter
             $tieneDatos = $mat['promedio'] !== null;
             $dom = $this->mapearDominio((float)($mat['promedio'] ?? 0), $tieneDatos);
             $topMaterias[] = [
-                'nombre'         => $mat['materia_nombre'],
-                'carrera'        => $mat['carrera_nombre'],
-                'es_tronco'      => (int)$mat['es_tronco_comun'] === 1,
-                'dominio_label'  => $dom['label'],
-                'dominio_class'  => $dom['class'],
+                'nombre'        => $mat['materia_nombre'],
+                'carrera'       => $mat['carrera_nombre'],
+                'es_tronco'     => (int)$mat['es_tronco_comun'] === 1,
+                'dominio_label' => $dom['label'],
+                'dominio_class' => $dom['class'],
             ];
         }
 
@@ -50,29 +52,88 @@ class DirectivoPresenter
 
     public function alertas(): void
     {
-        $base = $this->datosBaseLayout('alertas', 'Historial de Alertas - Colegio Martinie', 'HISTORIAL DE ALERTAS');
+        $config  = $this->model->obtenerConfiguracionColegio();
+        $cicloId = isset($config['ciclo_actual_id']) && $config['ciclo_actual_id'] !== null
+            ? (int)$config['ciclo_actual_id']
+            : null;
+
+        $this->ejecutarEscaneoConThrottle($cicloId);
+
+        $base       = $this->datosBaseLayout('alertas', 'Historial de Alertas - Colegio Martinie', 'HISTORIAL DE ALERTAS');
         $alertasRaw = $this->model->obtenerTodasAlertas();
 
-        $alertas = [];
-        $noLeidas = 0;
+        $alertas     = [];
+        $noLeidas    = 0;
+        $seguimiento = 0;
+        $resueltas   = 0;
+
         foreach ($alertasRaw as $a) {
-            if ((int)$a['leida'] === 0) {
+            if ((int)$a['leida'] === 0 && $a['estado'] !== 'resuelta') {
                 $noLeidas++;
             }
+            if ($a['estado'] === 'en_seguimiento') {
+                $seguimiento++;
+            } elseif ($a['estado'] === 'resuelta') {
+                $resueltas++;
+            }
             $a['fecha_legible'] = $this->formatearFechaAlerta($a['creada_en']);
+            $a['resuelta_fmt']  = !empty($a['resuelta_en']) ? $this->formatearFechaAlerta($a['resuelta_en']) : null;
             $alertas[] = $a;
         }
 
+        $flashExito = $_SESSION['flash_exito'] ?? null;
+        unset($_SESSION['flash_exito']);
+
         View::render('directivo/historial_alertas', array_merge($base, [
-            'alertas'  => $alertas,
-            'noLeidas' => $noLeidas,
+            'alertas'     => $alertas,
+            'noLeidas'    => $noLeidas,
+            'seguimiento' => $seguimiento,
+            'resueltas'   => $resueltas,
+            'flashExito'  => $flashExito,
         ]), 'directivo');
+    }
+
+    public function escanearAlertas(): void
+    {
+        if (Security::verifyCsrf($_POST['csrf_token'] ?? null)) {
+            $config  = $this->model->obtenerConfiguracionColegio();
+            $cicloId = isset($config['ciclo_actual_id']) && $config['ciclo_actual_id'] !== null
+                ? (int)$config['ciclo_actual_id']
+                : null;
+
+            $res = $this->model->ejecutarMotorAlertasTempranas($cicloId);
+            $_SESSION['alertas_ultimo_escaneo'] = time();
+            $_SESSION['flash_exito'] = sprintf(
+                'Escaneo completado: %d alerta(s) de inactividad, %d de hitos vencidos y %d resuelta(s) automáticamente.',
+                $res['inactividad'],
+                $res['hitos_vencidos'],
+                $res['resueltas']
+            );
+        }
+        header('Location: /directivo/alertas');
+        exit;
+    }
+
+    public function cambiarEstadoAlerta(): void
+    {
+        if (Security::verifyCsrf($_POST['csrf_token'] ?? null)) {
+            $alertaId    = (int)($_POST['alerta_id'] ?? 0);
+            $nuevoEstado = (string)($_POST['estado'] ?? '');
+            $usuarioId   = (int)($_SESSION['usuario']['id'] ?? 0);
+
+            if ($alertaId > 0 && $usuarioId > 0) {
+                $this->model->actualizarEstadoAlerta($alertaId, $nuevoEstado, $usuarioId);
+                $_SESSION['flash_exito'] = 'Estado de la alerta actualizado correctamente.';
+            }
+        }
+        header('Location: /directivo/alertas');
+        exit;
     }
 
     public function marcarAlertaLeida(): void
     {
         if (Security::verifyCsrf($_POST['csrf_token'] ?? null)) {
-            $alertaId = (int)($_POST['alerta_id'] ?? 0);
+            $alertaId  = (int)($_POST['alerta_id'] ?? 0);
             $usuarioId = (int)($_SESSION['usuario']['id'] ?? 0);
             if ($alertaId > 0 && $usuarioId > 0) {
                 $this->model->marcarAlertaLeida($alertaId, $usuarioId);
@@ -99,20 +160,17 @@ class DirectivoPresenter
         exit;
     }
 
-    public function usuarios(): void      { $this->renderPendiente('usuarios_alumno', 'GESTIÓN DE USUARIOS'); }
-    public function ciclos(): void        { $this->renderPendiente('ciclos', 'CICLOS ESCOLARES'); }
-    public function materiasGrupos(): void { $this->renderPendiente('materias', 'MATERIAS Y GRUPOS'); }
-    public function proyectos(): void     { $this->renderPendiente('proyectos', 'PROYECTOS TRANSVERSALES'); }
-    public function comunicados(): void   { $this->renderPendiente('comunicados', 'COMUNICADOS INSTITUCIONALES'); }
-    public function reportes(): void      { $this->renderPendiente('reportes', 'REPORTES DE DESEMPEÑO'); }
-    public function configuracion(): void { $this->renderPendiente('configuracion', 'ADMINISTRACIÓN DEL SISTEMA'); }
-
-    private function renderPendiente(string $paginaActiva, string $tituloTopbar): void
+    private function ejecutarEscaneoConThrottle(?int $cicloId): void
     {
-        $base = $this->datosBaseLayout($paginaActiva, $tituloTopbar . ' - Colegio Martinie', $tituloTopbar);
-        $contenido = '<div class="content-pad"><div class="dash-card"><h4>Módulo en construcción</h4><p style="font-size:14px;color:var(--text-muted);">Esta vista se conectará en el siguiente bloque de migración MVP.</p></div></div>';
-        extract($base, EXTR_SKIP);
-        require dirname(__DIR__) . '/Views/layouts/directivo.php';
+        $ultimo = (int)($_SESSION['alertas_ultimo_escaneo'] ?? 0);
+        if ((time() - $ultimo) >= 600) {
+            try {
+                $this->model->ejecutarMotorAlertasTempranas($cicloId);
+                $_SESSION['alertas_ultimo_escaneo'] = time();
+            } catch (\Throwable) {
+                // Evitar interrumpir la carga del panel
+            }
+        }
     }
 
     private function datosBaseLayout(string $paginaActiva, string $tituloPagina, string $tituloTopbar): array
@@ -140,32 +198,18 @@ class DirectivoPresenter
         if (!$tieneDatos) {
             return ['label' => 'Sin evaluar', 'class' => 'pendiente'];
         }
-        if ($promedio >= 90) {
-            return ['label' => 'Estratégico', 'class' => 'estrategico'];
-        }
-        if ($promedio >= 80) {
-            return ['label' => 'Autónomo', 'class' => 'autonomo'];
-        }
-        if ($promedio >= 70) {
-            return ['label' => 'Resolutivo', 'class' => 'resolutivo'];
-        }
-        if ($promedio >= 60) {
-            return ['label' => 'Receptivo', 'class' => 'receptivo'];
-        }
+        if ($promedio >= 90) return ['label' => 'Estratégico', 'class' => 'estrategico'];
+        if ($promedio >= 80) return ['label' => 'Autónomo',    'class' => 'autonomo'];
+        if ($promedio >= 70) return ['label' => 'Resolutivo',  'class' => 'resolutivo'];
+        if ($promedio >= 60) return ['label' => 'Receptivo',   'class' => 'receptivo'];
         return ['label' => 'Preformal', 'class' => 'preformal'];
     }
 
     private function formatearFechaActual(): string
     {
-        $dias = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+        $dias  = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
         $meses = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-        return sprintf(
-            '%s, %d de %s de %d',
-            $dias[(int)date('w')],
-            (int)date('j'),
-            $meses[(int)date('n')],
-            (int)date('Y')
-        );
+        return sprintf('%s, %d de %s de %d', $dias[(int)date('w')], (int)date('j'), $meses[(int)date('n')], (int)date('Y'));
     }
 
     private function formatearFechaAlerta(string $datetime): string

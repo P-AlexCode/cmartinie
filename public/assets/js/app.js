@@ -124,6 +124,19 @@ document.addEventListener('DOMContentLoaded', () => {
             const isDark = document.body.classList.contains('dark-mode');
             localStorage.setItem('martinie_theme', isDark ? 'dark' : 'light');
             actualizarEtiquetaTema();
+
+            const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+            if (csrfMeta) {
+                const body = new URLSearchParams();
+                body.set('csrf_token', csrfMeta.content);
+                body.set('tema_oscuro', isDark ? '1' : '0');
+                fetch('/api/preferencias/tema', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: body.toString(),
+                    credentials: 'same-origin',
+                }).catch(() => { });
+            }
         });
     }
 });

@@ -356,15 +356,22 @@ class TutorModel
                 ':eid' => $evaluacionId,
             ]);
 
-            $msgDoc = "{$tutorNombre} confirmó de enterado la evaluación de {$eval['alumno_nombre']} en {$eval['hito_nombre']} ({$eval['materia_nombre']} - Gpo {$eval['grupo_codigo']}).";
-            $this->db->prepare(
-                "INSERT INTO notificaciones (usuario_id, alumno_relacionado_id, categoria, tipo, titulo, mensaje, url_destino, leida)
-                 VALUES (:doc, :al, 'evaluaciones', 'visita_tutor', 'Confirmación de Enterado Familiar', :msg, '/docente/historial', 0)"
-            )->execute([
-                ':doc' => (int)$eval['docente_id'],
-                ':al'  => (int)$eval['alumno_id'],
-                ':msg' => mb_substr($msgDoc, 0, 255),
-            ]);
+            $stmtPrefDoc = $this->db->prepare(
+                "SELECT notif_avisos_tutoria FROM perfiles_docente WHERE usuario_id = :doc LIMIT 1"
+            );
+            $stmtPrefDoc->execute([':doc' => (int)$eval['docente_id']]);
+
+            if ((int)$stmtPrefDoc->fetchColumn() === 1) {
+                $msgDoc = "{$tutorNombre} confirmó de enterado la evaluación de {$eval['alumno_nombre']} en {$eval['hito_nombre']} ({$eval['materia_nombre']} - Gpo {$eval['grupo_codigo']}).";
+                $this->db->prepare(
+                    "INSERT INTO notificaciones (usuario_id, alumno_relacionado_id, categoria, tipo, titulo, mensaje, url_destino, leida)
+                     VALUES (:doc, :al, 'evaluaciones', 'visita_tutor', 'Confirmación de Enterado Familiar', :msg, '/docente/historial', 0)"
+                )->execute([
+                    ':doc' => (int)$eval['docente_id'],
+                    ':al'  => (int)$eval['alumno_id'],
+                    ':msg' => mb_substr($msgDoc, 0, 255),
+                ]);
+            }
 
             $this->db->prepare(
                 "INSERT INTO bitacora_actividad (usuario_id, evento, entidad, entidad_id, ip_address)

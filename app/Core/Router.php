@@ -49,9 +49,15 @@ class Router
                         View::render('errors/403');
                         return;
                     }
+
+                    $rutasExentas = ['/cambiar-password-obligatorio', '/logout', '/api/preferencias/tema'];
+                    if (!empty($_SESSION['usuario']['debe_cambiar_password']) && !in_array($uri, $rutasExentas, true)) {
+                        header('Location: /cambiar-password-obligatorio');
+                        exit;
+                    }
                 }
 
-                $params = array_filter($matches, 'is_string', ARRAY_FILTER_USE_KEY);
+                $params  = array_filter($matches, 'is_string', ARRAY_FILTER_USE_KEY);
                 $handler = $route['handler'];
 
                 if (is_array($handler)) {

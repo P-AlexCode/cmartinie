@@ -7,7 +7,7 @@ use App\Core\Security;
     <div class="page-header">
         <div>
             <h3>Fila de Revisión en Aula</h3>
-            <p>Hitos pendientes de evaluar y entregas con correcciones en seguimiento en todas tus materias activas.</p>
+            <p>Hitos pendientes de evaluar, en revisión y entregas con correcciones en seguimiento en todas tus materias activas.</p>
         </div>
     </div>
 
@@ -62,8 +62,14 @@ use App\Core\Security;
                     <?php else: ?>
                         <?php foreach ($items as $it): ?>
                             <?php
-                            $esCorr = $it['estado'] === 'con_correcciones';
-                            $esVenc = (bool)$it['es_vencido'];
+                            $esCorr     = $it['estado'] === 'con_correcciones';
+                            $esRev      = $it['estado'] === 'en_revision';
+                            $esVenc     = (bool)$it['es_vencido'];
+                            $estadoAttr = match ($it['estado']) {
+                                'con_correcciones' => 'con_correcciones',
+                                'en_revision'      => 'en_revision',
+                                default            => 'aprobada',
+                            };
                             ?>
                             <tr data-clase-id="<?= (int)$it['materia_grupo_id'] ?>"
                                 data-correccion="<?= $esCorr ? '1' : '0' ?>"
@@ -75,7 +81,7 @@ use App\Core\Security;
                                 data-alumno-label="<?= Security::e($it['alumno_nombre'] . ' (' . $it['matricula'] . ')') ?>"
                                 data-hito-label="<?= Security::e('Hito ' . (int)$it['hito_orden'] . ': ' . $it['hito_nombre'] . ' — ' . $it['proyecto_nombre']) ?>"
                                 data-nivel="<?= Security::e($it['nivel_dominio'] ?: 'Resolutivo') ?>"
-                                data-estado="<?= $esCorr ? 'con_correcciones' : 'aprobada' ?>"
+                                data-estado="<?= Security::e($estadoAttr) ?>"
                                 data-tiempo="<?= $esVenc ? '0' : '1' ?>"
                                 data-retro="<?= Security::e($it['retroalimentacion'] ?? '') ?>">
                                 <td>
@@ -101,6 +107,8 @@ use App\Core\Security;
                                 <td>
                                     <?php if ($esCorr): ?>
                                         <span class="badge correcciones">Con correcciones</span>
+                                    <?php elseif ($esRev): ?>
+                                        <span class="badge autonomo">En revisión</span>
                                     <?php else: ?>
                                         <span class="badge pendiente">Pendiente en aula</span>
                                     <?php endif; ?>
@@ -156,6 +164,7 @@ use App\Core\Security;
                 <label for="colaEstado">Dictamen de Revisión *</label>
                 <select class="form-input" name="estado" id="colaEstado" required>
                     <option value="aprobada">Aprobada (Acredita el hito y otorga XP)</option>
+                    <option value="en_revision">En revisión (Seguimiento parcial en aula)</option>
                     <option value="con_correcciones">Con correcciones (Solicita mejoras en aula)</option>
                 </select>
             </div>

@@ -63,7 +63,7 @@ class DirectivoUsuariosModel
         )->fetchAll();
 
         $vinculosRows = $this->db->query(
-            "SELECT ta.tutor_id, ta.alumno_id,
+            "SELECT ta.tutor_id, ta.alumno_id, ta.parentesco,
                     pt.folio_familiar,
                     TRIM(CONCAT(ut.nombre, ' ', ut.apellidos)) AS tutor_nombre,
                     pa.matricula,
@@ -77,29 +77,35 @@ class DirectivoUsuariosModel
              ORDER BY ta.id ASC"
         )->fetchAll();
 
-        $tutoresPorAlumno = [];
-        $hijosPorTutor    = [];
+        $tutoresPorAlumno  = [];
+        $hijosPorTutor     = [];
+        $parentescoTutor   = [];
 
         foreach ($vinculosRows as $v) {
             $aid = (int)$v['alumno_id'];
             $tid = (int)$v['tutor_id'];
 
             $tutoresPorAlumno[$aid][] = [
-                'id'    => $tid,
-                'folio' => $v['folio_familiar'],
-                'label' => $v['folio_familiar'] . ' - ' . $v['tutor_nombre'],
-                'name'  => $v['tutor_nombre'],
+                'id'         => $tid,
+                'folio'      => $v['folio_familiar'],
+                'label'      => $v['folio_familiar'] . ' - ' . $v['tutor_nombre'],
+                'name'       => $v['tutor_nombre'],
+                'parentesco' => $v['parentesco'],
             ];
 
             $hijosPorTutor[$tid][] = [
                 'id'    => $aid,
                 'label' => $v['matricula'] . ' - ' . $v['alumno_nombre'],
             ];
+
+            if (!isset($parentescoTutor[$tid]) && !empty($v['parentesco'])) {
+                $parentescoTutor[$tid] = $v['parentesco'];
+            }
         }
 
         foreach ($alumnos as &$al) {
             $aid = (int)$al['id'];
-            $al['tutores'] = $tutoresPorAlumno[$aid] ?? [];
+            $al['tutores']                = $tutoresPorAlumno[$aid] ?? [];
             $al['tutor_principal_nombre'] = !empty($al['tutores']) ? $al['tutores'][0]['name'] : 'Sin vincular';
             $al['tutor_principal_label']  = !empty($al['tutores']) ? $al['tutores'][0]['label'] : '';
         }
@@ -107,7 +113,8 @@ class DirectivoUsuariosModel
 
         foreach ($tutores as &$tut) {
             $tid = (int)$tut['id'];
-            $tut['hijos'] = $hijosPorTutor[$tid] ?? [];
+            $tut['hijos']      = $hijosPorTutor[$tid] ?? [];
+            $tut['parentesco'] = $parentescoTutor[$tid] ?? 'Padre/Tutor';
         }
         unset($tut);
 
@@ -120,7 +127,7 @@ class DirectivoUsuariosModel
 
     public function crearAlumno(array $d, int $actorId, string $ip): int
     {
-        $rolId = $this->obtenerRolId('alumno');
+        $rolId   = $this->obtenerRolId('alumno');
         $nivelId = $this->obtenerNivelInicialId();
 
         try {
@@ -157,9 +164,17 @@ class DirectivoUsuariosModel
             if (!empty($d['tutor_ref'])) {
                 $tutorId = $this->resolverTutorPorReferencia($d['tutor_ref']);
                 if ($tutorId !== null) {
-                    $this->vincularTutorAlumno($tutorId, $alumnoId);
+                    $this->vincularTutorAlumno($tutorId, $alumnoId, 'Padre/Tutor');
                 }
             }
+
+            // Inscripcion retroactiva automatica en las materias activas del grupo
+            $this->inscribirAlumnoEnMateriasDeGrupo(
+                $alumnoId,
+                (int)$d['carrera_id'],
+                (int)$d['semestre'],
+                (string)$d['grupo_codigo']
+            );
 
             $this->registrarBitacora($actorId, 'alta_alumno', 'usuarios', $alumnoId, $ip);
             $this->db->commit();
@@ -175,7 +190,8 @@ class DirectivoUsuariosModel
 
     public function crearTutor(array $d, int $actorId, string $ip): int
     {
-        $rolId = $this->obtenerRolId('tutor');
+        $rolId      = $this->obtenerRolId('tutor');
+        $parentesco = trim((string)($d['parentesco'] ?? 'Padre/Tutor')) ?: 'Padre/Tutor';
 
         try {
             $this->db->beginTransaction();
@@ -202,7 +218,7 @@ class DirectivoUsuariosModel
             ]);
 
             foreach ($d['hijos_ids'] as $alumnoId) {
-                $this->vincularTutorAlumno($tutorId, (int)$alumnoId);
+                $this->vincularTutorAlumno($tutorId, (int)$alumnoId, $parentesco);
             }
 
             $this->registrarBitacora($actorId, 'alta_tutor', 'usuarios', $tutorId, $ip);
@@ -298,11 +314,20 @@ class DirectivoUsuariosModel
                         if ($tutorId !== null) {
                             $this->db->prepare("UPDATE tutor_alumno SET activo = 0 WHERE alumno_id = :aid")
                                      ->execute([':aid' => $usuarioId]);
-                            $this->vincularTutorAlumno($tutorId, $usuarioId);
+                            $this->vincularTutorAlumno($tutorId, $usuarioId, 'Padre/Tutor');
                         }
                     }
                 }
+
+                $this->inscribirAlumnoEnMateriasDeGrupo(
+                    $usuarioId,
+                    (int)$d['carrera_id'],
+                    (int)$d['semestre'],
+                    (string)$d['grupo_codigo']
+                );
             } elseif ($rolTipo === 'tutor') {
+                $parentesco = trim((string)($d['parentesco'] ?? 'Padre/Tutor')) ?: 'Padre/Tutor';
+
                 $this->db->prepare(
                     "UPDATE usuarios SET nombre = :nom, apellidos = '', correo = :cor WHERE id = :id"
                 )->execute([
@@ -322,7 +347,7 @@ class DirectivoUsuariosModel
                          ->execute([':tid' => $usuarioId]);
 
                 foreach ($d['hijos_ids'] as $alumnoId) {
-                    $this->vincularTutorAlumno($usuarioId, (int)$alumnoId);
+                    $this->vincularTutorAlumno($usuarioId, (int)$alumnoId, $parentesco);
                 }
             } elseif ($rolTipo === 'docente') {
                 [$titulo, $nombre, $apellidos] = $this->separarNombreDocente($d['nombre_completo']);
@@ -481,14 +506,59 @@ class DirectivoUsuariosModel
         return $id !== false ? (int)$id : null;
     }
 
-    private function vincularTutorAlumno(int $tutorId, int $alumnoId): void
+    private function inscribirAlumnoEnMateriasDeGrupo(int $alumnoId, int $carreraId, int $semestre, string $grupoCodigo): void
+    {
+        $cicloId = $this->db->query("SELECT ciclo_actual_id FROM configuracion_colegio WHERE id = 1 LIMIT 1")->fetchColumn();
+
+        $sql = "SELECT mg.id
+                FROM materias_grupos mg
+                INNER JOIN carreras c ON c.id = mg.carrera_id
+                WHERE mg.activo = 1
+                  AND mg.eliminado_en IS NULL
+                  AND mg.semestre = :sem
+                  AND mg.grupo_codigo = :gpo
+                  AND (mg.carrera_id = :car OR c.es_tronco_comun = 1)";
+        $params = [
+            ':sem' => $semestre,
+            ':gpo' => $grupoCodigo,
+            ':car' => $carreraId,
+        ];
+
+        if ($cicloId !== false && $cicloId !== null) {
+            $sql .= " AND mg.ciclo_id = :cid";
+            $params[':cid'] = (int)$cicloId;
+        }
+
+        $stmtMat = $this->db->prepare($sql);
+        $stmtMat->execute($params);
+        $materiasIds = $stmtMat->fetchAll(PDO::FETCH_COLUMN);
+
+        if (empty($materiasIds)) {
+            return;
+        }
+
+        $stmtInsc = $this->db->prepare(
+            "INSERT INTO inscripciones_clase (materia_grupo_id, alumno_id, activo)
+             VALUES (:mg, :al, 1)
+             ON DUPLICATE KEY UPDATE activo = 1"
+        );
+        foreach ($materiasIds as $mgId) {
+            $stmtInsc->execute([
+                ':mg' => (int)$mgId,
+                ':al' => $alumnoId,
+            ]);
+        }
+    }
+
+    private function vincularTutorAlumno(int $tutorId, int $alumnoId, string $parentesco = 'Padre/Tutor'): void
     {
         $sql = "INSERT INTO tutor_alumno (tutor_id, alumno_id, parentesco, activo)
-                VALUES (:tid, :aid, 'Padre/Tutor', 1)
-                ON DUPLICATE KEY UPDATE activo = 1";
+                VALUES (:tid, :aid, :par, 1)
+                ON DUPLICATE KEY UPDATE parentesco = VALUES(parentesco), activo = 1";
         $this->db->prepare($sql)->execute([
             ':tid' => $tutorId,
             ':aid' => $alumnoId,
+            ':par' => mb_substr($parentesco, 0, 50),
         ]);
     }
 

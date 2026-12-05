@@ -6,6 +6,7 @@ namespace App\Presenters;
 use App\Core\Security;
 use App\Core\View;
 use App\Models\AlumnoModel;
+use App\Models\AlumnoPersonajeModel;
 
 class AlumnoPresenter
 {
@@ -20,6 +21,7 @@ class AlumnoPresenter
     {
         $alumnoId = (int)($_SESSION['usuario']['id'] ?? 0);
         $base     = $this->datosBaseLayout($alumnoId, 'dashboard', 'Página Principal Alumno - Colegio Martinie', 'PÁGINA PRINCIPAL');
+        $cicloId  = $this->cicloActualId($base['configColegio']);
         $perfil   = $this->model->obtenerPerfilGamificado($alumnoId);
         $clases   = $base['clasesMenu'];
 
@@ -48,6 +50,12 @@ class AlumnoPresenter
             $retroReciente['dominio_class'] = $domR['class'];
         }
 
+        $tareasUrgentes  = $this->model->obtenerTareasUrgentesAlumno($alumnoId, $cicloId, 5);
+        $equiposAlumno = $this->model->obtenerEquiposAlumno($alumnoId, $cicloId);
+        $personajeModel  = new AlumnoPersonajeModel();
+        $estadoAguila    = $personajeModel->obtenerEstadoPersonaje($alumnoId);
+        $pendientesTraje = $personajeModel->contarPendientesElegir($alumnoId);
+
         View::render('alumno/dashboard', array_merge($base, [
             'perfil'          => $perfil,
             'clases'          => $clases,
@@ -56,6 +64,10 @@ class AlumnoPresenter
             'proyectosAct'    => $proyectosAct,
             'progresoGeneral' => $progresoGeneral,
             'retroReciente'   => $retroReciente,
+            'tareasUrgentes'  => $tareasUrgentes,
+            'estadoAguila'    => $estadoAguila,
+            'pendientesTraje' => $pendientesTraje,
+            'equiposAlumno' => $equiposAlumno,
         ]), 'alumno');
     }
 

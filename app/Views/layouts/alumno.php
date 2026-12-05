@@ -36,6 +36,7 @@ $clasesAbierto = $paginaActiva === 'clase';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?= Security::e($csrfToken) ?>">
     <title><?= Security::e($tituloPagina ?? 'Portal Alumno - Colegio Martinie') ?></title>
     <link rel="stylesheet" href="<?= Security::e(Theme::asset('/assets/css/app.css')) ?>">
     <link rel="stylesheet" href="<?= Security::e(Theme::asset('/assets/css/alumno.css')) ?>">
@@ -43,7 +44,17 @@ $clasesAbierto = $paginaActiva === 'clase';
     <?= Theme::renderFavicon($configColegio) ?>
 </head>
 <body>
-    <script>if (localStorage.getItem('martinie_theme') === 'dark') document.body.classList.add('dark-mode');</script>
+    <script>
+        (function () {
+            var temaDb = <?= !empty($_SESSION['usuario']['tema_oscuro']) ? 'true' : 'false' ?>;
+            if (temaDb) {
+                document.body.classList.add('dark-mode');
+                localStorage.setItem('martinie_theme', 'dark');
+            } else {
+                localStorage.setItem('martinie_theme', 'light');
+            }
+        })();
+    </script>
 
     <aside class="sidebar" id="sidebar">
         <div class="logo-container">
@@ -90,6 +101,7 @@ $clasesAbierto = $paginaActiva === 'clase';
             <a href="/alumno/proyectos" class="nav-item <?= $paginaActiva === 'proyectos' ? 'active' : '' ?>">Mis proyectos ABP</a>
             <a href="/alumno/historial" class="nav-item <?= $paginaActiva === 'historial' ? 'active' : '' ?>">Historial de evaluación</a>
             <a href="/alumno/insignias" class="nav-item <?= $paginaActiva === 'insignias' ? 'active' : '' ?>">Insignias</a>
+            <a href="/alumno/personaje" class="nav-item <?= $paginaActiva === 'personaje' ? 'active' : '' ?>">Mi Águila</a>
         </div>
 
         <div>

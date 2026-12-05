@@ -23,6 +23,7 @@ class AuthModel
 
         if ($rolTab === 'alumno') {
             $sql = "SELECT u.id, u.nombre, u.apellidos, u.correo, u.password_hash, u.foto_url, u.activo,
+                           u.tema_oscuro, u.debe_cambiar_password,
                            r.clave AS rol_clave, r.nombre AS rol_nombre,
                            pa.matricula AS identificador_visible
                     FROM usuarios u
@@ -43,6 +44,7 @@ class AuthModel
             $sinGuion    = strtoupper(str_replace(['-', ' '], '', $idLimpio));
 
             $sql = "SELECT u.id, u.nombre, u.apellidos, u.correo, u.password_hash, u.foto_url, u.activo,
+                           u.tema_oscuro, u.debe_cambiar_password,
                            r.clave AS rol_clave, r.nombre AS rol_nombre,
                            pd.clave_empleado AS identificador_visible, pd.titulo_academico
                     FROM usuarios u
@@ -67,6 +69,7 @@ class AuthModel
 
         if ($rolTab === 'directivo') {
             $sql = "SELECT u.id, u.nombre, u.apellidos, u.correo, u.username, u.password_hash, u.foto_url, u.activo,
+                           u.tema_oscuro, u.debe_cambiar_password,
                            r.clave AS rol_clave, r.nombre AS rol_nombre,
                            COALESCE(NULLIF(u.username, ''), u.correo) AS identificador_visible
                     FROM usuarios u
@@ -89,6 +92,7 @@ class AuthModel
             $sinGuion    = strtoupper(str_replace(['-', ' '], '', $idLimpio));
 
             $sql = "SELECT DISTINCT u.id, u.nombre, u.apellidos, u.correo, u.password_hash, u.foto_url, u.activo,
+                           u.tema_oscuro, u.debe_cambiar_password,
                            r.clave AS rol_clave, r.nombre AS rol_nombre,
                            pt.folio_familiar AS identificador_visible
                     FROM usuarios u
@@ -116,6 +120,119 @@ class AuthModel
         }
 
         return null;
+    }
+
+    public function consumirCookieRemember(string $cookieVal, string $ip): ?array
+    {
+        $partes = explode(':', $cookieVal, 2);
+        if (count($partes) !== 2) {
+            return null;
+        }
+
+        [$selector, $validator] = $partes;
+        if (!preg_match('/^[a-f0-9]{24}$/i', $selector) || !preg_match('/^[a-f0-9]{64}$/i', $validator)) {
+            return null;
+        }
+
+        $stmt = $this->db->prepare(
+            "SELECT sr.id AS sesion_id, sr.usuario_id, sr.validator_hash,
+                    u.nombre, u.apellidos, u.correo, u.username, u.foto_url,
+                    u.tema_oscuro, u.debe_cambiar_password,
+                    r.clave AS rol_clave, r.nombre AS rol_nombre,
+                    pd.titulo_academico, pd.clave_empleado,
+                    pa.matricula, pt.folio_familiar
+             FROM sesiones_recordadas sr
+             INNER JOIN usuarios u ON u.id = sr.usuario_id
+             INNER JOIN roles r ON r.id = u.rol_id
+             LEFT JOIN perfiles_docente pd ON pd.usuario_id = u.id
+             LEFT JOIN perfiles_alumno pa ON pa.usuario_id = u.id
+             LEFT JOIN perfiles_tutor pt ON pt.usuario_id = u.id
+             WHERE sr.selector = :sel
+               AND sr.activo = 1
+               AND sr.expira_en >= NOW()
+               AND u.activo = 1
+               AND u.eliminado_en IS NULL
+             LIMIT 1"
+        );
+        $stmt->execute([':sel' => $selector]);
+        $row = $stmt->fetch();
+
+        if (!$row) {
+            return null;
+        }
+
+        $calcHash = hash('sha256', $validator);
+        if (!hash_equals((string)$row['validator_hash'], $calcHash)) {
+            $this->db->prepare("UPDATE sesiones_recordadas SET activo = 0 WHERE id = :id")
+                     ->execute([':id' => (int)$row['sesion_id']]);
+            return null;
+        }
+
+        // Rotar validador para prevenir reutilizacion de cookie robada
+        $nuevoValidator = bin2hex(random_bytes(32));
+        $this->db->prepare(
+            "UPDATE sesiones_recordadas
+             SET validator_hash = :vh, expira_en = DATE_ADD(NOW(), INTERVAL 15 DAY)
+             WHERE id = :id"
+        )->execute([
+            ':vh' => hash('sha256', $nuevoValidator),
+            ':id' => (int)$row['sesion_id'],
+        ]);
+
+        $this->registrarAccesoExitoso((int)$row['usuario_id'], $ip);
+
+        $identificador = match ($row['rol_clave']) {
+            'alumno'  => (string)($row['matricula'] ?? $row['correo']),
+            'docente' => (string)($row['clave_empleado'] ?? $row['correo']),
+            'tutor'   => (string)($row['folio_familiar'] ?? $row['correo']),
+            default   => (string)(!empty($row['username']) ? $row['username'] : $row['correo']),
+        };
+
+        return [
+            'usuario'      => [
+                'id'                    => (int)$row['usuario_id'],
+                'nombre_completo'       => trim(($row['titulo_academico'] ?? '') . ' ' . $row['nombre'] . ' ' . $row['apellidos']),
+                'correo'                => $row['correo'],
+                'foto_url'              => $row['foto_url'],
+                'rol_clave'             => $row['rol_clave'],
+                'rol_nombre'            => $row['rol_nombre'],
+                'identificador'         => $identificador,
+                'tema_oscuro'           => (int)$row['tema_oscuro'] === 1,
+                'debe_cambiar_password' => (int)$row['debe_cambiar_password'] === 1,
+            ],
+            'nueva_cookie' => $selector . ':' . $nuevoValidator,
+        ];
+    }
+
+    public function actualizarPasswordObligatorio(int $usuarioId, string $nuevaPassword, string $ip): void
+    {
+        $this->db->prepare(
+            "UPDATE usuarios
+             SET password_hash = :hash, debe_cambiar_password = 0
+             WHERE id = :uid AND eliminado_en IS NULL"
+        )->execute([
+            ':hash' => Security::hashPassword($nuevaPassword),
+            ':uid'  => $usuarioId,
+        ]);
+
+        $this->db->prepare(
+            "INSERT INTO bitacora_actividad (usuario_id, evento, entidad, entidad_id, ip_address)
+             VALUES (:uid, 'cambio_password_obligatorio', 'usuarios', :eid, :ip)"
+        )->execute([
+            ':uid' => $usuarioId,
+            ':eid' => $usuarioId,
+            ':ip'  => $ip,
+        ]);
+    }
+
+    public function actualizarTemaOscuro(int $usuarioId, bool $oscuro): void
+    {
+        $this->db->prepare(
+            "UPDATE usuarios SET tema_oscuro = :t WHERE id = :uid AND eliminado_en IS NULL"
+        )->execute([
+            ':t'   => $oscuro ? 1 : 0,
+            ':uid' => $usuarioId,
+        ]);
     }
 
     public function buscarDirectivoParaRecuperacion(string $identificador): ?array

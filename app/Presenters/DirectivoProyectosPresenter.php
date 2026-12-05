@@ -3,9 +3,9 @@ declare(strict_types=1);
 
 namespace App\Presenters;
 
-use App\Core\Security;
 use App\Core\ExcelReport;
 use App\Core\PdfReport;
+use App\Core\Security;
 use App\Core\View;
 use App\Models\DirectivoModel;
 use App\Models\DirectivoProyectosModel;
@@ -66,59 +66,22 @@ class DirectivoProyectosPresenter
             $this->redirigir(null, 'Debes activar un ciclo escolar antes de crear proyectos transversales.');
         }
 
-        $nombre      = trim((string)($_POST['nombre'] ?? ''));
-        $semestre    = max(1, min(6, (int)($_POST['semestre'] ?? 4)));
-        $grado       = (int)ceil($semestre / 2);
-        $docenteRef  = trim((string)($_POST['docente_ref'] ?? ''));
-        $fechaInicio = trim((string)($_POST['fecha_inicio'] ?? ''));
-        $fechaFin    = trim((string)($_POST['fecha_fin'] ?? ''));
-        $carrerasRaw = $_POST['carreras_ids'] ?? [];
-        $hitoNombres = $_POST['hito_nombres'] ?? [];
-        $hitoFechas  = $_POST['hito_fechas'] ?? [];
+        $datos = $this->extraerPayloadProyecto(false);
+        $datos['ciclo_id'] = $cicloId;
 
-        $carrerasIds = array_values(array_unique(array_filter(
-            array_map('intval', is_array($carrerasRaw) ? $carrerasRaw : []),
-            fn($id) => $id > 0
-        )));
-
-        if ($nombre === '' || $fechaInicio === '' || $fechaFin === '' || empty($carrerasIds)) {
-            $this->redirigir(null, 'Completa el nombre, fechas del proyecto y selecciona al menos una carrera.');
-        }
-
-        if ($fechaFin < $fechaInicio) {
-            $this->redirigir(null, 'La fecha de cierre debe ser igual o posterior a la fecha de inicio.');
-        }
-
-        $docenteId = $this->proyectosModel->resolverDocentePorReferencia($docenteRef);
-        if ($docenteId === null) {
-            $this->redirigir(null, 'Selecciona un docente activo de la lista desplegable.');
-        }
-
-        $hitos = $this->armarHitos(
-            [],
-            is_array($hitoNombres) ? $hitoNombres : [],
-            is_array($hitoFechas) ? $hitoFechas : []
-        );
-
-        if (count($hitos) < 3 || count($hitos) > 8) {
+        if (count($datos['hitos']) < 3 || count($datos['hitos']) > 8) {
             $this->redirigir(null, 'Debes configurar entre 3 y 8 hitos con nombre y fecha límite válidos.');
         }
 
         try {
-            $this->proyectosModel->crearProyecto([
-                'ciclo_id'     => $cicloId,
-                'nombre'       => $nombre,
-                'semestre'     => $semestre,
-                'grado'        => $grado,
-                'docente_id'   => $docenteId,
-                'fecha_inicio' => $fechaInicio,
-                'fecha_fin'    => $fechaFin,
-                'carreras_ids' => $carrerasIds,
-                'hitos'        => $hitos,
-            ], (int)($_SESSION['usuario']['id'] ?? 0), Security::clientIp());
+            $this->proyectosModel->crearProyecto(
+                $datos,
+                (int)($_SESSION['usuario']['id'] ?? 0),
+                Security::clientIp()
+            );
 
-            $this->redirigir("Proyecto transversal \"{$nombre}\" registrado con " . count($hitos) . " hitos.");
-        } catch (Throwable $e) {
+            $this->redirigir("Proyecto transversal \"{$datos['nombre']}\" registrado con " . count($datos['hitos']) . " hitos.");
+        } catch (Throwable) {
             $this->redirigir(null, 'No se pudo guardar el proyecto transversal.');
         }
     }
@@ -129,60 +92,26 @@ class DirectivoProyectosPresenter
             $this->redirigir(null, 'La sesión del formulario expiró.');
         }
 
-        $proyectoId  = (int)($_POST['proyecto_id'] ?? 0);
-        $nombre      = trim((string)($_POST['nombre'] ?? ''));
-        $semestre    = max(1, min(6, (int)($_POST['semestre'] ?? 4)));
-        $grado       = (int)ceil($semestre / 2);
-        $docenteRef  = trim((string)($_POST['docente_ref'] ?? ''));
-        $fechaInicio = trim((string)($_POST['fecha_inicio'] ?? ''));
-        $fechaFin    = trim((string)($_POST['fecha_fin'] ?? ''));
-        $carrerasRaw = $_POST['carreras_ids'] ?? [];
-        $hitoIds     = $_POST['hito_ids'] ?? [];
-        $hitoNombres = $_POST['hito_nombres'] ?? [];
-        $hitoFechas  = $_POST['hito_fechas'] ?? [];
-
-        $carrerasIds = array_values(array_unique(array_filter(
-            array_map('intval', is_array($carrerasRaw) ? $carrerasRaw : []),
-            fn($id) => $id > 0
-        )));
-
-        if ($proyectoId <= 0 || $nombre === '' || $fechaInicio === '' || $fechaFin === '' || empty($carrerasIds)) {
-            $this->redirigir(null, 'El proyecto debe tener nombre, fechas válidas y al menos una carrera.');
+        $proyectoId = (int)($_POST['proyecto_id'] ?? 0);
+        if ($proyectoId <= 0) {
+            $this->redirigir(null, 'Proyecto no válido.');
         }
 
-        if ($fechaFin < $fechaInicio) {
-            $this->redirigir(null, 'La fecha de cierre debe ser igual o posterior a la fecha de inicio.');
-        }
-
-        $docenteId = $this->proyectosModel->resolverDocentePorReferencia($docenteRef);
-        if ($docenteId === null) {
-            $this->redirigir(null, 'Selecciona un docente activo de la lista.');
-        }
-
-        $hitos = $this->armarHitos(
-            is_array($hitoIds) ? $hitoIds : [],
-            is_array($hitoNombres) ? $hitoNombres : [],
-            is_array($hitoFechas) ? $hitoFechas : []
-        );
-
-        if (empty($hitos)) {
+        $datos = $this->extraerPayloadProyecto(true);
+        if (empty($datos['hitos'])) {
             $this->redirigir(null, 'Los nombres y fechas de los hitos no pueden quedar vacíos.');
         }
 
         try {
-            $this->proyectosModel->editarProyecto($proyectoId, [
-                'nombre'       => $nombre,
-                'semestre'     => $semestre,
-                'grado'        => $grado,
-                'docente_id'   => $docenteId,
-                'fecha_inicio' => $fechaInicio,
-                'fecha_fin'    => $fechaFin,
-                'carreras_ids' => $carrerasIds,
-                'hitos'        => $hitos,
-            ], (int)($_SESSION['usuario']['id'] ?? 0), Security::clientIp());
+            $this->proyectosModel->editarProyecto(
+                $proyectoId,
+                $datos,
+                (int)($_SESSION['usuario']['id'] ?? 0),
+                Security::clientIp()
+            );
 
             $this->redirigir('Proyecto transversal actualizado correctamente.');
-        } catch (Throwable $e) {
+        } catch (Throwable) {
             $this->redirigir(null, 'No se pudieron guardar los cambios del proyecto.');
         }
     }
@@ -220,12 +149,12 @@ class DirectivoProyectosPresenter
                 Security::clientIp()
             );
             $this->redirigir("Se desactivaron {$total} proyecto(s) transversal(es).");
-        } catch (Throwable $e) {
+        } catch (Throwable) {
             $this->redirigir(null, 'No se pudo completar la desactivación masiva.');
         }
     }
 
-   public function exportar(): void
+    public function exportar(): void
     {
         [$headers, $rows] = $this->prepararDatosExportacion();
         ExcelReport::descargar('Proyectos Transversales ABP', 'Proyectos ABP', $headers, $rows, 'proyectos_abp_' . date('Ymd') . '.xlsx');
@@ -240,7 +169,7 @@ class DirectivoProyectosPresenter
             $headers,
             $rows,
             'proyectos_abp_' . date('Ymd') . '.pdf',
-            [22, 7, 18, 21, 10, 10, 5, 7]
+            [20, 6, 17, 15, 13, 10, 8, 5, 6]
         );
     }
 
@@ -248,15 +177,17 @@ class DirectivoProyectosPresenter
     {
         $config  = $this->directivoModel->obtenerConfiguracionColegio();
         $cicloId = isset($config['ciclo_actual_id']) && $config['ciclo_actual_id'] !== null ? (int)$config['ciclo_actual_id'] : null;
-        $headers = ['Proyecto', 'Sem', 'Docente Responsable', 'Carreras', 'Inicio', 'Cierre', 'Hitos', 'Estado'];
+        $headers = ['Proyecto', 'Sem', 'Docente Líder', 'Carreras', 'Aprobación', 'Inicio', 'Cierre', 'Hitos', 'Estado'];
         $rows    = [];
         foreach ($this->proyectosModel->obtenerProyectos($cicloId) as $p) {
             $carrerasTxt = implode(', ', array_map(fn($c) => $c['nombre'], $p['carreras']));
+            $aprobLabel  = $p['tipo_aprobacion'] === 'individual_por_docente' ? 'Individual por docente' : 'Docente líder';
             $rows[] = [
                 $p['nombre'],
                 $p['semestre'] . '°',
                 $p['docente_nombre'],
                 $carrerasTxt,
+                $aprobLabel,
                 $p['fecha_inicio'],
                 $p['fecha_fin'],
                 count($p['hitos']),
@@ -266,7 +197,91 @@ class DirectivoProyectosPresenter
         return [$headers, $rows];
     }
 
-    private function armarHitos(array $ids, array $nombres, array $fechas): array
+    private function extraerPayloadProyecto(bool $esEdicion): array
+    {
+        $nombre      = trim((string)($_POST['nombre'] ?? ''));
+        $descripcion = trim((string)($_POST['descripcion'] ?? ''));
+        $metas       = trim((string)($_POST['metas'] ?? ''));
+        $productos   = trim((string)($_POST['productos_esperados'] ?? ''));
+        $tipoAprob   = (string)($_POST['tipo_aprobacion'] ?? 'docente_lider');
+        $semestre    = max(1, min(6, (int)($_POST['semestre'] ?? 4)));
+        $grado       = (int)ceil($semestre / 2);
+        $docenteRef  = trim((string)($_POST['docente_ref'] ?? ''));
+        $liderResp   = trim((string)($_POST['lider_responsabilidad'] ?? ''));
+        $fechaInicio = trim((string)($_POST['fecha_inicio'] ?? ''));
+        $fechaFin    = trim((string)($_POST['fecha_fin'] ?? ''));
+        $carrerasRaw = $_POST['carreras_ids'] ?? [];
+
+        if (!in_array($tipoAprob, ['docente_lider', 'individual_por_docente'], true)) {
+            $tipoAprob = 'docente_lider';
+        }
+
+        $carrerasIds = array_values(array_unique(array_filter(
+            array_map('intval', is_array($carrerasRaw) ? $carrerasRaw : []),
+            fn($id) => $id > 0
+        )));
+
+        if ($nombre === '' || $fechaInicio === '' || $fechaFin === '' || empty($carrerasIds)) {
+            $this->redirigir(null, 'Completa el nombre, fechas del proyecto y selecciona al menos una carrera.');
+        }
+
+        if ($fechaFin < $fechaInicio) {
+            $this->redirigir(null, 'La fecha de cierre debe ser igual o posterior a la fecha de inicio.');
+        }
+
+        $docenteId = $this->proyectosModel->resolverDocentePorReferencia($docenteRef);
+        if ($docenteId === null) {
+            $this->redirigir(null, 'Selecciona un docente líder activo de la lista desplegable.');
+        }
+
+        $colabRefs  = is_array($_POST['colab_docentes'] ?? null) ? $_POST['colab_docentes'] : [];
+        $colabResps = is_array($_POST['colab_responsabilidades'] ?? null) ? $_POST['colab_responsabilidades'] : [];
+        $colaboradores = [];
+        $vistos = [$docenteId => true];
+
+        foreach ($colabRefs as $idx => $ref) {
+            $refStr = trim((string)$ref);
+            if ($refStr === '') {
+                continue;
+            }
+            $colId = $this->proyectosModel->resolverDocentePorReferencia($refStr);
+            if ($colId === null || isset($vistos[$colId])) {
+                continue;
+            }
+            $vistos[$colId] = true;
+            $colaboradores[] = [
+                'docente_id'        => $colId,
+                'responsabilidades' => trim((string)($colabResps[$idx] ?? '')),
+            ];
+        }
+
+        $hitos = $this->armarHitos(
+            $esEdicion && is_array($_POST['hito_ids'] ?? null) ? $_POST['hito_ids'] : [],
+            is_array($_POST['hito_nombres'] ?? null) ? $_POST['hito_nombres'] : [],
+            is_array($_POST['hito_fechas'] ?? null) ? $_POST['hito_fechas'] : [],
+            is_array($_POST['hito_descripciones'] ?? null) ? $_POST['hito_descripciones'] : [],
+            is_array($_POST['hito_xps'] ?? null) ? $_POST['hito_xps'] : []
+        );
+
+        return [
+            'nombre'                => $nombre,
+            'descripcion'           => $descripcion,
+            'metas'                 => $metas,
+            'productos_esperados'   => $productos,
+            'tipo_aprobacion'       => $tipoAprob,
+            'semestre'              => $semestre,
+            'grado'                 => $grado,
+            'docente_id'            => $docenteId,
+            'lider_responsabilidad' => $liderResp,
+            'colaboradores'         => $colaboradores,
+            'fecha_inicio'          => $fechaInicio,
+            'fecha_fin'             => $fechaFin,
+            'carreras_ids'          => $carrerasIds,
+            'hitos'                 => $hitos,
+        ];
+    }
+
+    private function armarHitos(array $ids, array $nombres, array $fechas, array $descripciones, array $xps): array
     {
         $total = min(count($nombres), count($fechas));
         $lista = [];
@@ -277,22 +292,19 @@ class DirectivoProyectosPresenter
             if ($nom === '' || $fec === '') {
                 return [];
             }
+            $xp = isset($xps[$i]) ? (int)$xps[$i] : 200;
+            $xp = max(50, min(1000, $xp > 0 ? $xp : 200));
+
             $lista[] = [
-                'id'     => isset($ids[$i]) ? (int)$ids[$i] : 0,
-                'nombre' => $nom,
-                'fecha'  => $fec,
+                'id'          => isset($ids[$i]) ? (int)$ids[$i] : 0,
+                'nombre'      => $nom,
+                'descripcion' => trim((string)($descripciones[$i] ?? '')),
+                'fecha'       => $fec,
+                'xp_base'     => $xp,
             ];
         }
 
         return $lista;
-    }
-
-    private function sanitizarCeldaCsv(string $valor): string
-    {
-        if ($valor !== '' && in_array($valor[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
-            return "'" . $valor;
-        }
-        return $valor;
     }
 
     private function redirigir(?string $exito = null, ?string $error = null): never

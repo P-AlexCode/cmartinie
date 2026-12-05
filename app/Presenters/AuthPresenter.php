@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 namespace App\Presenters;
 
-use App\Core\Security;
 use App\Core\Mailer;
+use App\Core\Security;
 use App\Core\Theme;
 use App\Core\View;
 use App\Models\AuthModel;
@@ -20,9 +20,44 @@ class AuthPresenter
         $this->authModel = new AuthModel();
     }
 
+    public static function intentarAutoLogin(): void
+    {
+        if (!empty($_SESSION['usuario']) || empty($_COOKIE['MARTINIE_REMEMBER'])) {
+            return;
+        }
+
+        try {
+            $model = new AuthModel();
+            $res   = $model->consumirCookieRemember((string)$_COOKIE['MARTINIE_REMEMBER'], Security::clientIp());
+
+            if ($res === null) {
+                setcookie('MARTINIE_REMEMBER', '', time() - 3600, '/');
+                return;
+            }
+
+            session_regenerate_id(true);
+            $_SESSION['usuario'] = $res['usuario'];
+
+            $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+            setcookie('MARTINIE_REMEMBER', $res['nueva_cookie'], [
+                'expires'  => time() + (15 * 86400),
+                'path'     => '/',
+                'secure'   => $isHttps,
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
+        } catch (Throwable) {
+            // No bloquear peticion si falla el auto-login
+        }
+    }
+
     public function mostrarLogin(?string $error = null, string $rolActivo = 'alumno', string $identificadorPrevio = ''): void
     {
         if (!empty($_SESSION['usuario'])) {
+            if (!empty($_SESSION['usuario']['debe_cambiar_password'])) {
+                header('Location: /cambiar-password-obligatorio');
+                exit;
+            }
             $this->redirigirPorRol($_SESSION['usuario']['rol_clave']);
         }
 
@@ -83,13 +118,15 @@ class AuthPresenter
 
         session_regenerate_id(true);
         $_SESSION['usuario'] = [
-            'id'              => (int)$usuario['id'],
-            'nombre_completo' => trim(($usuario['titulo_academico'] ?? '') . ' ' . $usuario['nombre'] . ' ' . $usuario['apellidos']),
-            'correo'          => $usuario['correo'],
-            'foto_url'        => $usuario['foto_url'],
-            'rol_clave'       => $usuario['rol_clave'],
-            'rol_nombre'      => $usuario['rol_nombre'],
-            'identificador'   => $usuario['identificador_visible'],
+            'id'                    => (int)$usuario['id'],
+            'nombre_completo'       => trim(($usuario['titulo_academico'] ?? '') . ' ' . $usuario['nombre'] . ' ' . $usuario['apellidos']),
+            'correo'                => $usuario['correo'],
+            'foto_url'              => $usuario['foto_url'],
+            'rol_clave'             => $usuario['rol_clave'],
+            'rol_nombre'            => $usuario['rol_nombre'],
+            'identificador'         => $usuario['identificador_visible'],
+            'tema_oscuro'           => (int)($usuario['tema_oscuro'] ?? 0) === 1,
+            'debe_cambiar_password' => (int)($usuario['debe_cambiar_password'] ?? 0) === 1,
         ];
 
         if ($recordar) {
@@ -104,7 +141,95 @@ class AuthPresenter
             ]);
         }
 
+        if ($_SESSION['usuario']['debe_cambiar_password']) {
+            header('Location: /cambiar-password-obligatorio');
+            exit;
+        }
+
         $this->redirigirPorRol($usuario['rol_clave']);
+    }
+
+    public function mostrarCambioObligatorio(?string $error = null): void
+    {
+        if (empty($_SESSION['usuario'])) {
+            header('Location: /login');
+            exit;
+        }
+
+        if (empty($_SESSION['usuario']['debe_cambiar_password'])) {
+            $this->redirigirPorRol($_SESSION['usuario']['rol_clave']);
+        }
+
+        View::render('auth/cambiar_password', [
+            'csrf_token'    => Security::csrfToken(),
+            'nombreUsuario' => $_SESSION['usuario']['nombre_completo'] ?? 'Usuario',
+            'error'         => $error,
+        ]);
+    }
+
+    public function procesarCambioObligatorio(): void
+    {
+        if (empty($_SESSION['usuario'])) {
+            header('Location: /login');
+            exit;
+        }
+
+        if (!Security::verifyCsrf($_POST['csrf_token'] ?? null)) {
+            $this->mostrarCambioObligatorio('La sesión del formulario expiró. Intenta nuevamente.');
+            return;
+        }
+
+        $nueva    = (string)($_POST['password_nueva'] ?? '');
+        $confirma = (string)($_POST['password_confirma'] ?? '');
+
+        if (strlen($nueva) < 6) {
+            $this->mostrarCambioObligatorio('Tu nueva contraseña debe tener al menos 6 caracteres.');
+            return;
+        }
+
+        if ($nueva !== $confirma) {
+            $this->mostrarCambioObligatorio('La nueva contraseña y su confirmación no coinciden.');
+            return;
+        }
+
+        try {
+            $uid = (int)$_SESSION['usuario']['id'];
+            $this->authModel->actualizarPasswordObligatorio($uid, $nueva, Security::clientIp());
+            $_SESSION['usuario']['debe_cambiar_password'] = false;
+            $this->redirigirPorRol($_SESSION['usuario']['rol_clave']);
+        } catch (Throwable) {
+            $this->mostrarCambioObligatorio('No se pudo actualizar tu contraseña. Intenta nuevamente.');
+        }
+    }
+
+    public function guardarTemaOscuro(): void
+    {
+        header('Content-Type: application/json; charset=UTF-8');
+
+        if (empty($_SESSION['usuario']['id'])) {
+            http_response_code(401);
+            echo json_encode(['ok' => false]);
+            exit;
+        }
+
+        $token = $_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
+        if (!Security::verifyCsrf(is_string($token) ? $token : null)) {
+            http_response_code(403);
+            echo json_encode(['ok' => false]);
+            exit;
+        }
+
+        $oscuro = ((string)($_POST['tema_oscuro'] ?? '0')) === '1';
+
+        try {
+            $this->authModel->actualizarTemaOscuro((int)$_SESSION['usuario']['id'], $oscuro);
+            $_SESSION['usuario']['tema_oscuro'] = $oscuro;
+            echo json_encode(['ok' => true, 'tema_oscuro' => $oscuro ? 1 : 0]);
+        } catch (Throwable) {
+            http_response_code(500);
+            echo json_encode(['ok' => false]);
+        }
+        exit;
     }
 
     public function mostrarRecuperar(?string $error = null, ?string $exito = null): void
@@ -163,7 +288,14 @@ class AuthPresenter
     public function mostrarRestablecer(?string $error = null): void
     {
         $token = trim((string)($_GET['token'] ?? $_POST['token'] ?? ''));
-        $datos = $this->authModel->validarTokenRecuperacion($token);
+        $datos = null;
+
+        try {
+            $datos = $this->authModel->validarTokenRecuperacion($token);
+        } catch (Throwable $e) {
+            error_log('Error al validar token de recuperacion: ' . $e->getMessage());
+            $error = $error ?? 'No se pudo verificar el enlace de recuperación. Solicita uno nuevo.';
+        }
 
         View::render('auth/restablecer', [
             'csrf_token'   => Security::csrfToken(),

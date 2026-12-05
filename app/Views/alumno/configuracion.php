@@ -82,6 +82,16 @@ $fotoUrl   = $perfil['foto_url'] ?? null;
                         <input type="email" class="form-control" name="correo" id="inputAlumnoCorreo" value="<?= Security::e($perfil['correo'] ?? '') ?>" required>
                     </div>
 
+                    <div class="form-group" style="padding: 14px 16px; border-radius: 14px; background: var(--bg-body); border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;">
+                        <label style="display: inline-flex; align-items: center; gap: 10px; margin: 0; cursor: pointer; font-weight: 600;">
+                            <input type="checkbox" name="mostrar_insignias" value="1" <?= (int)($perfil['mostrar_insignias'] ?? 1) === 1 ? 'checked' : '' ?>>
+                            Mostrar mis insignias visibles en mi perfil estudiantil
+                        </label>
+                        <a href="/alumno/personaje" class="btn-action-outline" style="padding: 7px 12px; font-size: 12px;">
+                            Configurar mi Águila &rarr;
+                        </a>
+                    </div>
+
                     <button type="submit" class="btn-save">Guardar Cambios</button>
                 </form>
             </div>

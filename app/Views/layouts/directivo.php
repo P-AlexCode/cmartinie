@@ -35,6 +35,7 @@ $csrfToken = $csrf_token ?? Security::csrfToken();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?= Security::e($csrfToken) ?>">
     <title><?= Security::e($tituloPagina ?? 'Panel de Coordinación - Colegio Martinie') ?></title>
     <link rel="stylesheet" href="<?= Security::e(Theme::asset('/assets/css/app.css')) ?>">
     <link rel="stylesheet" href="<?= Security::e(Theme::asset('/assets/css/directivo.css')) ?>">
@@ -42,7 +43,17 @@ $csrfToken = $csrf_token ?? Security::csrfToken();
     <?= Theme::renderFavicon($configColegio) ?>
 </head>
 <body>
-    <script>if (localStorage.getItem('martinie_theme') === 'dark') document.body.classList.add('dark-mode');</script>
+    <script>
+        (function () {
+            var temaDb = <?= !empty($_SESSION['usuario']['tema_oscuro']) ? 'true' : 'false' ?>;
+            if (temaDb) {
+                document.body.classList.add('dark-mode');
+                localStorage.setItem('martinie_theme', 'dark');
+            } else {
+                localStorage.setItem('martinie_theme', 'light');
+            }
+        })();
+    </script>
 
     <aside class="sidebar" id="sidebar">
         <div class="logo-container">
@@ -92,6 +103,7 @@ $csrfToken = $csrf_token ?? Security::csrfToken();
 
             <a href="/directivo/comunicados" class="nav-item <?= $paginaActiva === 'comunicados' ? 'active' : '' ?>">Comunicados</a>
             <a href="/directivo/reportes" class="nav-item <?= $paginaActiva === 'reportes' ? 'active' : '' ?>">Reportes de Desempeño</a>
+            <a href="/directivo/gamificacion" class="nav-item <?= $paginaActiva === 'gamificacion' ? 'active' : '' ?>">Gamificación y Canjes</a>
 
             <?php if ($rolClave === 'directivo'): ?>
                 <a href="/directivo/configuracion" class="nav-item <?= $paginaActiva === 'configuracion' ? 'active' : '' ?>">Ajustes Institucionales</a>

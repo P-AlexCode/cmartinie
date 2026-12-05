@@ -210,9 +210,20 @@ foreach ($alumnos as $al) {
 
                 <div class="section-divider-title">1. Identificación Familiar y Contacto</div>
                 <div class="form-grid-4">
-                    <div class="form-group" style="grid-column: span 2;">
+                    <div class="form-group">
                         <label for="tutNombre">Nombre Completo del Tutor <span class="req-star">*</span></label>
                         <input type="text" class="form-input" name="nombre_completo" id="tutNombre" placeholder="Ej. Sr. Roberto Bello" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="tutParentesco">Parentesco <span class="req-star">*</span></label>
+                        <select class="form-input" name="parentesco" id="tutParentesco" required>
+                            <option value="Padre/Tutor">Padre / Tutor</option>
+                            <option value="Madre">Madre</option>
+                            <option value="Padre">Padre</option>
+                            <option value="Abuelo(a)">Abuelo(a)</option>
+                            <option value="Hermano(a)">Hermano(a)</option>
+                            <option value="Tutor Legal">Tutor Legal</option>
+                        </select>
                     </div>
                     <div class="form-group">
                         <label for="tutTelefono">Teléfono Celular <span class="req-star">*</span></label>
@@ -394,11 +405,11 @@ foreach ($alumnos as $al) {
             </select>
 
             <div class="export-group">
-                <a href="/directivo/usuarios/exportar?tipo=<?= Security::e($tipoActivo) ?>" id="btnExportExcel" class="btn-export excel" title="Descargar reporte en Excel (CSV)">
+                <a href="/directivo/usuarios/exportar?tipo=<?= Security::e($tipoActivo) ?>" id="btnExportExcel" class="btn-export excel" title="Descargar reporte en Excel">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="16" y2="17"></line></svg>
                     Excel
                 </a>
-                <a href="/directivo/usuarios/exportar-pdf?tipo=<?= Security::e($tipoActivo) ?>" id="btnExportPdf" class="btn-export pdf" target="_blank" title="Imprimir o descargar PDF">
+                <a href="/directivo/usuarios/exportar-pdf?tipo=<?= Security::e($tipoActivo) ?>" id="btnExportPdf" class="btn-export pdf" target="_blank" title="Descargar reporte en PDF">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="16" y2="17"></line></svg>
                     PDF
                 </a>
@@ -533,8 +544,9 @@ foreach ($alumnos as $al) {
 
                     <?php foreach ($tutores as $tut): ?>
                         <?php
-                        $activo = (int)$tut['activo'] === 1;
-                        $hijosJson = json_encode($tut['hijos'], JSON_UNESCAPED_UNICODE);
+                        $activo     = (int)$tut['activo'] === 1;
+                        $hijosJson  = json_encode($tut['hijos'], JSON_UNESCAPED_UNICODE);
+                        $parentesco = $tut['parentesco'] ?? 'Padre/Tutor';
                         ?>
                         <tr class="<?= $activo ? '' : 'row-baja' ?>"
                             data-uid="<?= (int)$tut['id'] ?>"
@@ -544,6 +556,7 @@ foreach ($alumnos as $al) {
                             data-id="<?= Security::e($tut['folio_familiar']) ?>"
                             data-correo="<?= Security::e($tut['correo']) ?>"
                             data-telefono="<?= Security::e($tut['telefono']) ?>"
+                            data-parentesco="<?= Security::e($parentesco) ?>"
                             data-hijos-json="<?= Security::e($hijosJson ?: '[]') ?>">
                             <td class="checkbox-cell"><input type="checkbox" class="row-checkbox" value="<?= (int)$tut['id'] ?>" onchange="actualizarEstadoBulkBar()"></td>
                             <td class="col-id" style="font-weight: 700;"><?= Security::e($tut['folio_familiar']) ?></td>
@@ -630,9 +643,15 @@ foreach ($alumnos as $al) {
                     </div>
                 </div>
 
-                <div id="viewTutorPhoneField" style="grid-column: span 2; display: none;">
-                    <span style="font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">Teléfono Celular</span>
-                    <p id="viewUserPhone" style="font-size: 13.5px; font-weight: 600; color: var(--text-dark); margin-top: 2px;"></p>
+                <div id="viewTutorPhoneField" style="grid-column: span 2; display: none; grid-template-columns: 1fr 1fr; gap: 15px;">
+                    <div>
+                        <span style="font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">Teléfono Celular</span>
+                        <p id="viewUserPhone" style="font-size: 13.5px; font-weight: 600; color: var(--text-dark); margin-top: 2px;"></p>
+                    </div>
+                    <div>
+                        <span style="font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">Parentesco</span>
+                        <p id="viewUserParentesco" style="font-size: 13.5px; font-weight: 600; color: var(--text-dark); margin-top: 2px;"></p>
+                    </div>
                 </div>
 
                 <div style="grid-column: span 2;" id="viewLinkContainer">
@@ -720,6 +739,18 @@ foreach ($alumnos as $al) {
                 </div>
             </div>
 
+            <div class="form-group" id="editTutorParentescoRow" style="display: none;">
+                <label for="editUserParentesco">Parentesco</label>
+                <select class="form-input" name="parentesco" id="editUserParentesco">
+                    <option value="Padre/Tutor">Padre / Tutor</option>
+                    <option value="Madre">Madre</option>
+                    <option value="Padre">Padre</option>
+                    <option value="Abuelo(a)">Abuelo(a)</option>
+                    <option value="Hermano(a)">Hermano(a)</option>
+                    <option value="Tutor Legal">Tutor Legal</option>
+                </select>
+            </div>
+
             <div id="editTutorHijosSection" style="display: none; flex-direction: column; gap: 8px; margin-top: 4px;">
                 <div class="form-group">
                     <label>Estudiante(s) Vinculado(s) al Tutor</label>
@@ -731,6 +762,7 @@ foreach ($alumnos as $al) {
                 <div class="linked-students-box" id="modalTutorHijosBox"></div>
                 <div id="modalTutorHijosHidden"></div>
             </div>
+
             <div class="form-group" style="margin-top: 8px; padding-top: 14px; border-top: 1px dashed var(--border);">
                 <label for="editUserPassword">Restablecer Contraseña Temporal (Opcional)</label>
                 <div class="input-with-btn">
@@ -877,8 +909,8 @@ foreach ($alumnos as $al) {
         table.classList.remove('view-alumno', 'view-docente', 'view-tutor');
         table.classList.add('view-' + role);
 
-        const thId   = document.getElementById('th-id');
-        const thLink = document.getElementById('th-link');
+        const thId      = document.getElementById('th-id');
+        const thLink    = document.getElementById('th-link');
         const filterCar = document.getElementById('filterCareerTable');
         const filterSem = document.getElementById('filterSemesterTable');
 
@@ -964,8 +996,9 @@ foreach ($alumnos as $al) {
             document.getElementById('viewUserLink').textContent  = tr.querySelector('.col-link').innerText;
         } else if (role === 'tutor') {
             studentFields.style.display = 'none';
-            tutorPhoneField.style.display = 'block';
-            document.getElementById('viewUserPhone').textContent = tr.getAttribute('data-telefono') || 'No registrado';
+            tutorPhoneField.style.display = 'grid';
+            document.getElementById('viewUserPhone').textContent      = tr.getAttribute('data-telefono') || 'No registrado';
+            document.getElementById('viewUserParentesco').textContent = tr.getAttribute('data-parentesco') || 'Padre/Tutor';
             linkContainer.style.display = 'block';
             document.getElementById('viewLinkLabel').textContent = 'Alumno(s) Vinculado(s)';
             document.getElementById('viewUserLink').innerHTML    = tr.querySelector('.col-link').innerHTML;
@@ -985,25 +1018,27 @@ foreach ($alumnos as $al) {
     function abrirModalEditar(btn, role) {
         const tr = btn.closest('tr');
 
-        document.getElementById('editUsuarioIdDb').value = tr.getAttribute('data-uid');
-        document.getElementById('editRolTipoDb').value   = role;
-        document.getElementById('editUserId').value      = tr.getAttribute('data-id');
-        document.getElementById('editUserName').value    = tr.querySelector('.col-name').innerText.trim();
-        document.getElementById('editUserCorreo').value  = tr.getAttribute('data-correo');
+        document.getElementById('editUsuarioIdDb').value  = tr.getAttribute('data-uid');
+        document.getElementById('editRolTipoDb').value    = role;
+        document.getElementById('editUserId').value       = tr.getAttribute('data-id');
+        document.getElementById('editUserName').value     = tr.querySelector('.col-name').innerText.trim();
+        document.getElementById('editUserCorreo').value   = tr.getAttribute('data-correo');
         document.getElementById('editUserPassword').value = '';
 
-        const carreraContainer  = document.getElementById('editCarreraContainer');
-        const alumnoFields      = document.getElementById('editAlumnoFields');
-        const tutorAlumnoRow    = document.getElementById('editTutorAlumnoRow');
-        const tutorTelRow       = document.getElementById('editTutorTelRow');
-        const tutorHijosSection = document.getElementById('editTutorHijosSection');
+        const carreraContainer   = document.getElementById('editCarreraContainer');
+        const alumnoFields       = document.getElementById('editAlumnoFields');
+        const tutorAlumnoRow     = document.getElementById('editTutorAlumnoRow');
+        const tutorTelRow        = document.getElementById('editTutorTelRow');
+        const tutorParentescoRow = document.getElementById('editTutorParentescoRow');
+        const tutorHijosSection  = document.getElementById('editTutorHijosSection');
 
         if (role === 'alumno') {
-            carreraContainer.style.display  = 'flex';
-            alumnoFields.style.display      = 'block';
-            tutorAlumnoRow.style.display    = 'flex';
-            tutorTelRow.style.display       = 'none';
-            tutorHijosSection.style.display = 'none';
+            carreraContainer.style.display   = 'flex';
+            alumnoFields.style.display       = 'block';
+            tutorAlumnoRow.style.display     = 'flex';
+            tutorTelRow.style.display        = 'none';
+            tutorParentescoRow.style.display = 'none';
+            tutorHijosSection.style.display  = 'none';
 
             document.getElementById('editUserCarrera').value  = tr.getAttribute('data-career-id');
             document.getElementById('editUserSemestre').value = tr.getAttribute('data-semester');
@@ -1012,13 +1047,15 @@ foreach ($alumnos as $al) {
             document.getElementById('editUserCurp').value     = tr.getAttribute('data-curp') || '';
             document.getElementById('editUserTutorRef').value = tr.getAttribute('data-tutor-ref') || '';
         } else if (role === 'tutor') {
-            carreraContainer.style.display  = 'none';
-            alumnoFields.style.display      = 'none';
-            tutorAlumnoRow.style.display    = 'none';
-            tutorTelRow.style.display       = 'flex';
-            tutorHijosSection.style.display = 'flex';
+            carreraContainer.style.display   = 'none';
+            alumnoFields.style.display       = 'none';
+            tutorAlumnoRow.style.display     = 'none';
+            tutorTelRow.style.display        = 'flex';
+            tutorParentescoRow.style.display = 'flex';
+            tutorHijosSection.style.display  = 'flex';
 
-            document.getElementById('editUserTelefono').value = tr.getAttribute('data-telefono') || '';
+            document.getElementById('editUserTelefono').value   = tr.getAttribute('data-telefono') || '';
+            document.getElementById('editUserParentesco').value = tr.getAttribute('data-parentesco') || 'Padre/Tutor';
             try {
                 hijosTutorModal = JSON.parse(tr.getAttribute('data-hijos-json') || '[]');
             } catch {
@@ -1026,11 +1063,12 @@ foreach ($alumnos as $al) {
             }
             renderizarHijosChips('modal');
         } else {
-            carreraContainer.style.display  = 'none';
-            alumnoFields.style.display      = 'none';
-            tutorAlumnoRow.style.display    = 'none';
-            tutorTelRow.style.display       = 'none';
-            tutorHijosSection.style.display = 'none';
+            carreraContainer.style.display   = 'none';
+            alumnoFields.style.display       = 'none';
+            tutorAlumnoRow.style.display     = 'none';
+            tutorTelRow.style.display        = 'none';
+            tutorParentescoRow.style.display = 'none';
+            tutorHijosSection.style.display  = 'none';
         }
 
         document.getElementById('editUserModal').classList.add('active');

@@ -37,6 +37,48 @@ class AlumnoGestionModel
              ORDER BY eh.evaluado_en DESC, eh.id DESC"
         );
         $stmt->execute([':al' => $alumnoId]);
+        $evals = $stmt->fetchAll();
+
+        if (empty($evals)) {
+            return [];
+        }
+
+        $ids = array_map(fn($e) => (int)$e['id'], $evals);
+        $ph  = implode(',', array_fill(0, count($ids), '?'));
+        $stmtRev = $this->db->prepare(
+            "SELECT hr.evaluacion_hito_id, hr.estado_registrado, hr.nivel_dominio,
+                    hr.calificacion_100, hr.retroalimentacion, hr.creado_en,
+                    TRIM(CONCAT(pd.titulo_academico, ' ', ud.nombre, ' ', ud.apellidos)) AS docente_nombre
+             FROM historial_revisiones_hito hr
+             INNER JOIN usuarios ud ON ud.id = hr.docente_id
+             INNER JOIN perfiles_docente pd ON pd.usuario_id = ud.id
+             WHERE hr.evaluacion_hito_id IN ({$ph})
+             ORDER BY hr.creado_en DESC, hr.id DESC"
+        );
+        $stmtRev->execute($ids);
+        $revsPorEval = [];
+        foreach ($stmtRev->fetchAll() as $rev) {
+            $revsPorEval[(int)$rev['evaluacion_hito_id']][] = $rev;
+        }
+
+        foreach ($evals as &$ev) {
+            $ev['revisiones'] = $revsPorEval[(int)$ev['id']] ?? [];
+        }
+        unset($ev);
+
+        return $evals;
+    }
+
+    public function obtenerHistorialXp(int $alumnoId): array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT id, xp, motivo, origen, creado_en
+             FROM historial_xp
+             WHERE alumno_id = :al
+             ORDER BY creado_en DESC, id DESC
+             LIMIT 100"
+        );
+        $stmt->execute([':al' => $alumnoId]);
         return $stmt->fetchAll();
     }
 
@@ -45,16 +87,208 @@ class AlumnoGestionModel
         $stmt = $this->db->prepare(
             "SELECT i.id, i.clave, i.nombre, i.descripcion, i.beneficio_texto,
                     i.regla_texto, i.tipo_criterio, i.valor_meta, i.xp_extra, i.emblema_css,
-                    ai.obtenida_en
+                    ai.obtenida_en, ai.visible_en_perfil,
+                    cb.id AS canje_id, cb.estado AS canje_estado,
+                    cb.materia_grupo_id AS canje_materia_id,
+                    mg.nombre AS canje_materia_nombre, mg.grupo_codigo AS canje_grupo
              FROM insignias i
              LEFT JOIN alumno_insignias ai
                     ON ai.insignia_id = i.id
-                   AND ai.alumno_id = :al
+                   AND ai.alumno_id = :al1
+             LEFT JOIN canjes_beneficios cb
+                    ON cb.id = (
+                        SELECT cb2.id
+                        FROM canjes_beneficios cb2
+                        WHERE cb2.alumno_id = :al2 AND cb2.insignia_id = i.id
+                        ORDER BY cb2.id DESC
+                        LIMIT 1
+                    )
+             LEFT JOIN materias_grupos mg ON mg.id = cb.materia_grupo_id
              WHERE i.activo = 1
              ORDER BY i.id ASC"
         );
-        $stmt->execute([':al' => $alumnoId]);
+        $stmt->execute([':al1' => $alumnoId, ':al2' => $alumnoId]);
         return $stmt->fetchAll();
+    }
+
+    public function solicitarCanjeBeneficio(int $alumnoId, int $insigniaId, ?int $materiaGrupoId, string $ip): string
+    {
+        $stmtIns = $this->db->prepare(
+            "SELECT i.id, i.nombre, i.beneficio_texto
+             FROM alumno_insignias ai
+             INNER JOIN insignias i ON i.id = ai.insignia_id AND i.activo = 1
+             WHERE ai.alumno_id = :al AND ai.insignia_id = :iid
+             LIMIT 1"
+        );
+        $stmtIns->execute([':al' => $alumnoId, ':iid' => $insigniaId]);
+        $ins = $stmtIns->fetch();
+
+        if (!$ins) {
+            throw new RuntimeException('Aún no has desbloqueado esta insignia.');
+        }
+
+        $stmtPrev = $this->db->prepare(
+            "SELECT id, estado FROM canjes_beneficios
+             WHERE alumno_id = :al AND insignia_id = :iid
+             ORDER BY id DESC LIMIT 1"
+        );
+        $stmtPrev->execute([':al' => $alumnoId, ':iid' => $insigniaId]);
+        $prev = $stmtPrev->fetch();
+
+        if ($prev && in_array($prev['estado'], ['solicitado', 'aplicado'], true)) {
+            throw new RuntimeException(
+                $prev['estado'] === 'aplicado'
+                    ? 'El beneficio de esta insignia ya fue aplicado anteriormente.'
+                    : 'Ya tienes una solicitud de canje en revisión para esta insignia.'
+            );
+        }
+
+        $materiaValida = null;
+        $docenteNotif  = null;
+        $nombreClase   = 'Aplicación Institucional';
+
+        if ($materiaGrupoId !== null && $materiaGrupoId > 0) {
+            $stmtMat = $this->db->prepare(
+                "SELECT mg.id, mg.nombre, mg.grupo_codigo, mg.docente_id
+                 FROM inscripciones_clase ic
+                 INNER JOIN materias_grupos mg ON mg.id = ic.materia_grupo_id AND mg.activo = 1 AND mg.eliminado_en IS NULL
+                 WHERE ic.alumno_id = :al AND ic.materia_grupo_id = :mg AND ic.activo = 1
+                 LIMIT 1"
+            );
+            $stmtMat->execute([':al' => $alumnoId, ':mg' => $materiaGrupoId]);
+            $mat = $stmtMat->fetch();
+            if (!$mat) {
+                throw new RuntimeException('La clase seleccionada no corresponde a tus materias inscritas.');
+            }
+            $materiaValida = (int)$mat['id'];
+            $docenteNotif  = (int)$mat['docente_id'];
+            $nombreClase   = $mat['nombre'] . ' (Gpo ' . $mat['grupo_codigo'] . ')';
+        }
+
+        if ($prev && $prev['estado'] === 'rechazado') {
+            $this->db->prepare(
+                "UPDATE canjes_beneficios
+                 SET materia_grupo_id = :mg, estado = 'solicitado', aprobado_por = NULL
+                 WHERE id = :cid"
+            )->execute([
+                ':mg'  => $materiaValida,
+                ':cid' => (int)$prev['id'],
+            ]);
+            $canjeId = (int)$prev['id'];
+        } else {
+            $this->db->prepare(
+                "INSERT INTO canjes_beneficios (alumno_id, insignia_id, materia_grupo_id, estado)
+                 VALUES (:al, :iid, :mg, 'solicitado')"
+            )->execute([
+                ':al'  => $alumnoId,
+                ':iid' => $insigniaId,
+                ':mg'  => $materiaValida,
+            ]);
+            $canjeId = (int)$this->db->lastInsertId();
+        }
+
+        $stmtAl = $this->db->prepare("SELECT TRIM(CONCAT(nombre, ' ', apellidos)) FROM usuarios WHERE id = :al LIMIT 1");
+        $stmtAl->execute([':al' => $alumnoId]);
+        $alNombre = (string)($stmtAl->fetchColumn() ?: 'Estudiante');
+
+        // Aviso a Directivo / Coordinacion mediante alerta informativa
+        $descAlerta = "{$alNombre} solicitó canjear \"{$ins['beneficio_texto']}\" ({$ins['nombre']}) para {$nombreClase}.";
+        $this->db->prepare(
+            "INSERT INTO alertas_tempranas (tipo, severidad, alumno_id, materia_grupo_id, titulo, descripcion, url_accion, leida, estado)
+             VALUES ('sistema', 'info', :al, :mg, 'Solicitud de Canje de Beneficio', :desc, '/directivo/gamificacion?tab=canjes', 0, 'activa')"
+        )->execute([
+            ':al'   => $alumnoId,
+            ':mg'   => $materiaValida,
+            ':desc' => mb_substr($descAlerta, 0, 255),
+        ]);
+
+        if ($docenteNotif !== null) {
+            $this->db->prepare(
+                "INSERT INTO notificaciones (usuario_id, alumno_relacionado_id, categoria, tipo, titulo, mensaje, url_destino, leida)
+                 VALUES (:doc, :al, 'academica', 'insignia', 'Solicitud de Beneficio ABP', :msg, :url, 0)"
+            )->execute([
+                ':doc' => $docenteNotif,
+                ':al'  => $alumnoId,
+                ':msg' => mb_substr($descAlerta, 0, 255),
+                ':url' => '/docente/clase/' . $materiaValida,
+            ]);
+        }
+
+        $this->registrarBitacora($alumnoId, 'solicitar_canje_beneficio', 'canjes_beneficios', $canjeId, $ip);
+        return (string)$ins['beneficio_texto'];
+    }
+
+    public function alternarVisibilidadInsignia(int $alumnoId, int $insigniaId, string $ip): int
+    {
+        $stmt = $this->db->prepare(
+            "SELECT visible_en_perfil FROM alumno_insignias
+             WHERE alumno_id = :al AND insignia_id = :iid LIMIT 1"
+        );
+        $stmt->execute([':al' => $alumnoId, ':iid' => $insigniaId]);
+        $actual = $stmt->fetchColumn();
+
+        if ($actual === false) {
+            throw new RuntimeException('No cuentas con esta insignia desbloqueada.');
+        }
+
+        $nuevo = (int)$actual === 1 ? 0 : 1;
+        $this->db->prepare(
+            "UPDATE alumno_insignias SET visible_en_perfil = :vis
+             WHERE alumno_id = :al AND insignia_id = :iid"
+        )->execute([
+            ':vis' => $nuevo,
+            ':al'  => $alumnoId,
+            ':iid' => $insigniaId,
+        ]);
+
+        $this->registrarBitacora($alumnoId, 'visibilidad_insignia', 'alumno_insignias', $insigniaId, $ip);
+        return $nuevo;
+    }
+
+    public function obtenerPerfilConfig(int $alumnoId): ?array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT u.id, u.nombre, u.apellidos, u.correo, u.foto_url,
+                    pa.matricula, pa.curp, pa.semestre, pa.grupo_codigo,
+                    pa.avatar_clave, pa.mostrar_insignias,
+                    c.nombre AS carrera_nombre
+             FROM usuarios u
+             INNER JOIN perfiles_alumno pa ON pa.usuario_id = u.id
+             INNER JOIN carreras c ON c.id = pa.carrera_id
+             WHERE u.id = :uid AND u.eliminado_en IS NULL
+             LIMIT 1"
+        );
+        $stmt->execute([':uid' => $alumnoId]);
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
+    public function actualizarPerfil(int $alumnoId, array $d, string $ip): void
+    {
+        $sql = "UPDATE usuarios SET nombre = :nom, apellidos = :ape, correo = :cor";
+        $params = [
+            ':nom' => $d['nombre'],
+            ':ape' => $d['apellidos'],
+            ':cor' => $d['correo'],
+            ':uid' => $alumnoId,
+        ];
+
+        if ($d['actualizar_foto']) {
+            $sql .= ", foto_url = :foto";
+            $params[':foto'] = $d['foto_url'];
+        }
+        $sql .= " WHERE id = :uid";
+
+        $this->db->prepare($sql)->execute($params);
+
+        $this->db->prepare(
+            "UPDATE perfiles_alumno SET mostrar_insignias = :mi WHERE usuario_id = :uid"
+        )->execute([
+            ':mi'  => !empty($d['mostrar_insignias']) ? 1 : 0,
+            ':uid' => $alumnoId,
+        ]);
+
+        $this->registrarBitacora($alumnoId, 'actualizar_perfil_alumno', 'usuarios', $alumnoId, $ip);
     }
 
     public function obtenerMetricasProgresoInsignias(int $alumnoId, ?int $cicloId): array
@@ -193,42 +427,7 @@ class AlumnoGestionModel
         )->execute([':id' => $notifId, ':uid' => $alumnoId]);
     }
 
-    public function obtenerPerfilConfig(int $alumnoId): ?array
-    {
-        $stmt = $this->db->prepare(
-            "SELECT u.id, u.nombre, u.apellidos, u.correo, u.foto_url,
-                    pa.matricula, pa.curp, pa.semestre, pa.grupo_codigo,
-                    c.nombre AS carrera_nombre
-             FROM usuarios u
-             INNER JOIN perfiles_alumno pa ON pa.usuario_id = u.id
-             INNER JOIN carreras c ON c.id = pa.carrera_id
-             WHERE u.id = :uid AND u.eliminado_en IS NULL
-             LIMIT 1"
-        );
-        $stmt->execute([':uid' => $alumnoId]);
-        $row = $stmt->fetch();
-        return $row ?: null;
-    }
 
-    public function actualizarPerfil(int $alumnoId, array $d, string $ip): void
-    {
-        $sql = "UPDATE usuarios SET nombre = :nom, apellidos = :ape, correo = :cor";
-        $params = [
-            ':nom' => $d['nombre'],
-            ':ape' => $d['apellidos'],
-            ':cor' => $d['correo'],
-            ':uid' => $alumnoId,
-        ];
-
-        if ($d['actualizar_foto']) {
-            $sql .= ", foto_url = :foto";
-            $params[':foto'] = $d['foto_url'];
-        }
-        $sql .= " WHERE id = :uid";
-
-        $this->db->prepare($sql)->execute($params);
-        $this->registrarBitacora($alumnoId, 'actualizar_perfil_alumno', 'usuarios', $alumnoId, $ip);
-    }
 
     public function actualizarPassword(int $alumnoId, string $actual, string $nueva, string $ip): void
     {

@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+date_default_timezone_set('America/Hermosillo');
 
 $envFile = dirname(__DIR__) . '/.env';
 if (is_file($envFile)) {
@@ -45,9 +46,17 @@ use App\Presenters\DirectivoConfiguracionPresenter;
 use App\Presenters\DocenteGestionPresenter;
 use App\Presenters\AlumnoGestionPresenter;
 use App\Presenters\TutorGestionPresenter;
+use App\Presenters\AlumnoPersonajePresenter;
+use App\Presenters\DocenteEquiposPresenter;
+use App\Presenters\DocenteRubricasPresenter;
+use App\Presenters\DocenteParticipacionPresenter;
+use App\Presenters\DirectivoGamificacionPresenter;
 
 Security::sendHeaders();
 Security::initSession();
+Security::sendHeaders();
+Security::initSession();
+AuthPresenter::intentarAutoLogin();
 
 $router = new Router();
 
@@ -167,5 +176,45 @@ $router->get('/recuperar-acceso', [AuthPresenter::class, 'mostrarRecuperar']);
 $router->post('/recuperar-acceso', [AuthPresenter::class, 'enviarRecuperacion']);
 $router->get('/restablecer-password', [AuthPresenter::class, 'mostrarRestablecer']);
 $router->post('/restablecer-password', [AuthPresenter::class, 'procesarRestablecer']);
+
+$todosRoles = ['directivo', 'coordinacion_academica', 'docente', 'alumno', 'tutor'];
+
+$router->get('/cambiar-password-obligatorio', [AuthPresenter::class, 'mostrarCambioObligatorio'],$todosRoles);
+$router->post('/cambiar-password-obligatorio', [AuthPresenter::class, 'procesarCambioObligatorio'],$todosRoles);
+$router->post('/api/preferencias/tema', [AuthPresenter::class, 'guardarTemaOscuro'],$todosRoles);
+
+$router->post('/directivo/alertas/escanear', [DirectivoPresenter::class, 'escanearAlertas'],$rolesDir);
+$router->post('/directivo/alertas/estado', [DirectivoPresenter::class, 'cambiarEstadoAlerta'],$rolesDir);
+
+$router->get('/alumno/personaje', [AlumnoPersonajePresenter::class, 'index'], ['alumno']);
+$router->post('/alumno/personaje/especie', [AlumnoPersonajePresenter::class, 'cambiarEspecie'], ['alumno']);
+$router->post('/alumno/personaje/elegir-traje', [AlumnoPersonajePresenter::class, 'elegirTraje'], ['alumno']);
+$router->post('/alumno/personaje/equipar', [AlumnoPersonajePresenter::class, 'equipar'], ['alumno']);
+$router->post('/alumno/personaje/reclamar-evento', [AlumnoPersonajePresenter::class, 'reclamarEvento'], ['alumno']);
+
+$router->post('/alumno/insignias/visibilidad', [AlumnoGestionPresenter::class, 'alternarVisibilidadInsignia'], ['alumno']);
+
+$router->get('/docente/equipos', [DocenteEquiposPresenter::class, 'index'], ['docente']);
+$router->post('/docente/equipos/crear', [DocenteEquiposPresenter::class, 'crear'], ['docente']);
+$router->post('/docente/equipos/agregar-miembro', [DocenteEquiposPresenter::class, 'agregarMiembro'], ['docente']);
+$router->post('/docente/equipos/quitar-miembro', [DocenteEquiposPresenter::class, 'quitarMiembro'], ['docente']);
+$router->post('/docente/equipos/lider', [DocenteEquiposPresenter::class, 'designarLider'], ['docente']);
+$router->post('/docente/equipos/desactivar', [DocenteEquiposPresenter::class, 'desactivar'], ['docente']);
+
+$router->get('/docente/rubricas', [DocenteRubricasPresenter::class, 'index'], ['docente']);
+$router->post('/docente/rubricas/crear', [DocenteRubricasPresenter::class, 'crear'], ['docente']);
+$router->post('/docente/rubricas/desactivar', [DocenteRubricasPresenter::class, 'desactivar'], ['docente']);
+
+$router->get('/docente/participacion', [DocenteParticipacionPresenter::class, 'index'], ['docente']);
+$router->post('/docente/participacion/registrar', [DocenteParticipacionPresenter::class, 'registrar'], ['docente']);
+
+$router->post('/alumno/insignias/canjear', [AlumnoGestionPresenter::class, 'solicitarCanje'], ['alumno']);
+
+$router->get('/directivo/gamificacion', [DirectivoGamificacionPresenter::class, 'index'], $rolesDir);
+$router->post('/directivo/gamificacion/canjes/resolver', [DirectivoGamificacionPresenter::class, 'resolverCanje'], $rolesDir);
+$router->post('/directivo/gamificacion/insignias/editar', [DirectivoGamificacionPresenter::class, 'actualizarInsignia'], $rolesDir);
+$router->post('/directivo/gamificacion/insignias/estado', [DirectivoGamificacionPresenter::class, 'cambiarEstadoInsignia'], $rolesDir);
+$router->post('/directivo/gamificacion/eventos/editar', [DirectivoGamificacionPresenter::class, 'actualizarEvento'], $rolesDir);
+$router->post('/directivo/gamificacion/niveles/editar', [DirectivoGamificacionPresenter::class, 'actualizarNivel'], $rolesDir);
 
 $router->dispatch();

@@ -42,14 +42,30 @@ class AlumnoGestionPresenter
             $ev['fecha_legible'] = $this->formatearFechaCorta($ev['evaluado_en']);
             $ev['fecha_iso']     = substr((string)$ev['evaluado_en'], 0, 10);
 
-            $materias[$ev['materia_nombre']]  = $ev['materia_nombre'] . ' (Gpo ' . $ev['grupo_codigo'] . ')';
+            foreach ($ev['revisiones'] as &$rev) {
+                $domRev = $this->formatearDominio($rev['nivel_dominio']);
+                $rev['dominio_label'] = $domRev['label'];
+                $rev['dominio_class'] = $domRev['class'];
+                $rev['fecha_legible'] = $this->formatearFechaHora($rev['creado_en']);
+            }
+            unset($rev);
+
+            $materias[$ev['materia_nombre']]   = $ev['materia_nombre'] . ' (Gpo ' . $ev['grupo_codigo'] . ')';
             $proyectos[$ev['proyecto_nombre']] = $ev['proyecto_nombre'] . ($ev['proyecto_estado'] === 'concluido' ? ' (Concluido)' : ' (En curso)');
 
             $evals[] = $ev;
         }
 
+        $xpRaw = $this->gestionModel->obtenerHistorialXp($alumnoId);
+        $historialXp = [];
+        foreach ($xpRaw as $x) {
+            $x['fecha_legible'] = $this->formatearFechaHora($x['creado_en']);
+            $historialXp[] = $x;
+        }
+
         View::render('alumno/historial', array_merge($base, [
             'evaluaciones' => $evals,
+            'historialXp'  => $historialXp,
             'materias'     => $materias,
             'proyectos'    => $proyectos,
         ]), 'alumno');
@@ -61,9 +77,10 @@ class AlumnoGestionPresenter
         $base     = $this->datosBaseLayout($alumnoId, 'insignias', 'Insignias y Recompensas - Colegio Martinie', 'VITRINA DE RECOMPENSAS');
         $cicloId  = $this->cicloActualId($base['configColegio']);
 
-        $perfil   = $this->alumnoModel->obtenerPerfilGamificado($alumnoId);
-        $catalogo = $this->gestionModel->obtenerCatalogoInsigniasAlumno($alumnoId);
-        $metricas = $this->gestionModel->obtenerMetricasProgresoInsignias($alumnoId, $cicloId);
+        $perfil      = $this->alumnoModel->obtenerPerfilGamificado($alumnoId);
+        $perfilCfg   = $this->gestionModel->obtenerPerfilConfig($alumnoId);
+        $catalogo    = $this->gestionModel->obtenerCatalogoInsigniasAlumno($alumnoId);
+        $metricas    = $this->gestionModel->obtenerMetricasProgresoInsignias($alumnoId, $cicloId);
 
         $desbloqueadas = [];
         $bloqueadas    = [];
@@ -81,12 +98,117 @@ class AlumnoGestionPresenter
             }
         }
 
+        $flashExito = $_SESSION['flash_exito'] ?? null;
+        $flashError = $_SESSION['flash_error'] ?? null;
+        unset($_SESSION['flash_exito'], $_SESSION['flash_error']);
+
         View::render('alumno/insignias', array_merge($base, [
-            'perfil'        => $perfil,
-            'desbloqueadas' => $desbloqueadas,
-            'bloqueadas'    => $bloqueadas,
-            'totalCatalogo' => count($catalogo),
+            'perfil'           => $perfil,
+            'mostrarInsignias' => (int)($perfilCfg['mostrar_insignias'] ?? 1) === 1,
+            'desbloqueadas'    => $desbloqueadas,
+            'bloqueadas'       => $bloqueadas,
+            'totalCatalogo'    => count($catalogo),
+            'flashExito'       => $flashExito,
+            'flashError'       => $flashError,
         ]), 'alumno');
+    }
+
+    public function alternarVisibilidadInsignia(): void
+    {
+        if (!Security::verifyCsrf($_POST['csrf_token'] ?? null)) {
+            $_SESSION['flash_error'] = 'La sesión del formulario expiró.';
+            header('Location: /alumno/insignias');
+            exit;
+        }
+
+        $alumnoId   = (int)($_SESSION['usuario']['id'] ?? 0);
+        $insigniaId = (int)($_POST['insignia_id'] ?? 0);
+
+        try {
+            $nuevo = $this->gestionModel->alternarVisibilidadInsignia($alumnoId, $insigniaId, Security::clientIp());
+            $_SESSION['flash_exito'] = $nuevo === 1
+                ? 'Insignia marcada como visible en tu perfil.'
+                : 'Insignia ocultada de tu perfil público.';
+        } catch (Throwable $e) {
+            $_SESSION['flash_error'] = $e->getMessage();
+        }
+
+        header('Location: /alumno/insignias');
+        exit;
+    }
+
+    public function solicitarCanje(): void
+    {
+        if (!Security::verifyCsrf($_POST['csrf_token'] ?? null)) {
+            $_SESSION['flash_error'] = 'La sesión del formulario expiró.';
+            header('Location: /alumno/insignias');
+            exit;
+        }
+
+        $alumnoId   = (int)($_SESSION['usuario']['id'] ?? 0);
+        $insigniaId = (int)($_POST['insignia_id'] ?? 0);
+        $materiaRaw = (int)($_POST['materia_grupo_id'] ?? 0);
+        $materiaId  = $materiaRaw > 0 ? $materiaRaw : null;
+
+        try {
+            $beneficio = $this->gestionModel->solicitarCanjeBeneficio($alumnoId, $insigniaId, $materiaId, Security::clientIp());
+            $_SESSION['flash_exito'] = "Solicitud enviada para canjear \"{$beneficio}\". Coordinación Académica revisará tu solicitud.";
+        } catch (Throwable $e) {
+            $_SESSION['flash_error'] = $e->getMessage();
+        }
+
+        header('Location: /alumno/insignias');
+        exit;
+    }
+
+    public function guardarPerfil(): void
+    {
+        if (!Security::verifyCsrf($_POST['csrf_token'] ?? null)) {
+            $this->redirigirConfig('perfil', null, 'La sesión del formulario expiró.');
+        }
+
+        $alumnoId  = (int)($_SESSION['usuario']['id'] ?? 0);
+        $nombre    = trim((string)($_POST['nombre'] ?? ''));
+        $apellidos = trim((string)($_POST['apellidos'] ?? ''));
+        $correo    = mb_strtolower(trim((string)($_POST['correo'] ?? '')));
+
+        if ($nombre === '' || $apellidos === '' || !filter_var($correo, FILTER_VALIDATE_EMAIL)) {
+            $this->redirigirConfig('perfil', null, 'Completa tu nombre, apellidos y un correo electrónico válido.');
+        }
+
+        try {
+            $actualizarFoto = false;
+            $fotoUrl        = null;
+
+            if (!empty($_FILES['foto_perfil']['name'])) {
+                $fotoUrl        = $this->procesarFotoPerfil($_FILES['foto_perfil'], $alumnoId);
+                $actualizarFoto = true;
+            }
+
+            $this->gestionModel->actualizarPerfil($alumnoId, [
+                'nombre'            => $nombre,
+                'apellidos'         => $apellidos,
+                'correo'            => $correo,
+                'actualizar_foto'   => $actualizarFoto,
+                'foto_url'          => $fotoUrl,
+                'mostrar_insignias' => isset($_POST['mostrar_insignias']) ? 1 : 0,
+            ], Security::clientIp());
+
+            $_SESSION['usuario']['nombre_completo'] = trim($nombre . ' ' . $apellidos);
+            $_SESSION['usuario']['correo']          = $correo;
+            if ($actualizarFoto) {
+                $_SESSION['usuario']['foto_url'] = $fotoUrl;
+            }
+
+            $this->redirigirConfig('perfil', 'Datos de perfil y preferencias actualizados correctamente.');
+        } catch (PDOException $e) {
+            if ((int)($e->errorInfo[1] ?? 0) === 1062) {
+                $this->redirigirConfig('perfil', null, 'El correo electrónico ingresado ya está en uso por otra cuenta.');
+            }
+            $this->redirigirConfig('perfil', null, 'No se pudo actualizar tu perfil.');
+        } catch (Throwable $e) {
+            $this->redirigirConfig('perfil', null, $e->getMessage());
+        }
     }
 
     public function notificaciones(): void
@@ -146,55 +268,6 @@ class AlumnoGestionPresenter
             'flashExito' => $flashExito,
             'flashError' => $flashError,
         ]), 'alumno');
-    }
-
-    public function guardarPerfil(): void
-    {
-        if (!Security::verifyCsrf($_POST['csrf_token'] ?? null)) {
-            $this->redirigirConfig('perfil', null, 'La sesión del formulario expiró.');
-        }
-
-        $alumnoId  = (int)($_SESSION['usuario']['id'] ?? 0);
-        $nombre    = trim((string)($_POST['nombre'] ?? ''));
-        $apellidos = trim((string)($_POST['apellidos'] ?? ''));
-        $correo    = mb_strtolower(trim((string)($_POST['correo'] ?? '')));
-
-        if ($nombre === '' || $apellidos === '' || !filter_var($correo, FILTER_VALIDATE_EMAIL)) {
-            $this->redirigirConfig('perfil', null, 'Completa tu nombre, apellidos y un correo electrónico válido.');
-        }
-
-        try {
-            $actualizarFoto = false;
-            $fotoUrl        = null;
-
-            if (!empty($_FILES['foto_perfil']['name'])) {
-                $fotoUrl        = $this->procesarFotoPerfil($_FILES['foto_perfil'], $alumnoId);
-                $actualizarFoto = true;
-            }
-
-            $this->gestionModel->actualizarPerfil($alumnoId, [
-                'nombre'          => $nombre,
-                'apellidos'       => $apellidos,
-                'correo'          => $correo,
-                'actualizar_foto' => $actualizarFoto,
-                'foto_url'        => $fotoUrl,
-            ], Security::clientIp());
-
-            $_SESSION['usuario']['nombre_completo'] = trim($nombre . ' ' . $apellidos);
-            $_SESSION['usuario']['correo']          = $correo;
-            if ($actualizarFoto) {
-                $_SESSION['usuario']['foto_url'] = $fotoUrl;
-            }
-
-            $this->redirigirConfig('perfil', 'Datos de perfil actualizados correctamente.');
-        } catch (PDOException $e) {
-            if ((int)($e->errorInfo[1] ?? 0) === 1062) {
-                $this->redirigirConfig('perfil', null, 'El correo electrónico ingresado ya está en uso por otra cuenta.');
-            }
-            $this->redirigirConfig('perfil', null, 'No se pudo actualizar tu perfil.');
-        } catch (Throwable $e) {
-            $this->redirigirConfig('perfil', null, $e->getMessage());
-        }
     }
 
     public function guardarPassword(): void

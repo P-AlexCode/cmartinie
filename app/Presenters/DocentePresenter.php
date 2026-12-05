@@ -6,6 +6,7 @@ namespace App\Presenters;
 use App\Core\Security;
 use App\Core\View;
 use App\Models\DocenteModel;
+use App\Models\DocenteRubricasModel;
 use Throwable;
 
 class DocentePresenter
@@ -149,6 +150,8 @@ class DocentePresenter
         $flashError = $_SESSION['flash_error'] ?? null;
         unset($_SESSION['flash_exito'], $_SESSION['flash_error']);
 
+        $rubricasActivas = (new DocenteRubricasModel())->obtenerRubricasActivas();
+
         View::render('docente/clase', array_merge($base, [
             'clase'          => $clase,
             'proyectos'      => $proyectos,
@@ -163,6 +166,7 @@ class DocentePresenter
             'avisoClase'     => $avisosClase[0] ?? null,
             'flashExito'     => $flashExito,
             'flashError'     => $flashError,
+            'rubricasActivas' => $rubricasActivas,
         ]), 'docente');
     }
 
@@ -206,6 +210,7 @@ class DocentePresenter
                 'estado'             => $estado,
                 'retroalimentacion'  => $retro,
                 'entregado_a_tiempo' => $aTiempo,
+                'criterios_niveles' => is_array($_POST['criterios_niveles'] ?? null) ? $_POST['criterios_niveles'] : [],
             ], $docenteId, $docenteNombre, Security::clientIp());
 
             $msg = 'Evaluación registrada correctamente.';

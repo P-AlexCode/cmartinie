@@ -486,4 +486,116 @@ class AlumnoModel
 
         return $rows;
     }
+
+    public function obtenerTareasUrgentesAlumno(int $alumnoId, ?int $cicloId, int $limite = 5): array
+    {
+        $sql = "SELECT mg.id AS materia_grupo_id, mg.nombre AS materia_nombre, mg.grupo_codigo,
+                       pt.id AS proyecto_id, pt.nombre AS proyecto_nombre,
+                       h.id AS hito_id, h.orden AS hito_orden, h.nombre AS hito_nombre, h.fecha_limite,
+                       COALESCE(eh.estado, 'pendiente') AS estado,
+                       DATEDIFF(h.fecha_limite, CURDATE()) AS dias_restantes
+                FROM inscripciones_clase ic
+                INNER JOIN materias_grupos mg ON mg.id = ic.materia_grupo_id AND mg.activo = 1 AND mg.eliminado_en IS NULL
+                INNER JOIN proyectos_transversales pt ON pt.id = mg.proyecto_actual_id AND pt.activo = 1 AND pt.eliminado_en IS NULL
+                INNER JOIN hitos h ON h.proyecto_id = pt.id AND h.activo = 1 AND h.eliminado_en IS NULL
+                LEFT JOIN evaluaciones_hito eh
+                       ON eh.hito_id = h.id
+                      AND eh.materia_grupo_id = mg.id
+                      AND eh.alumno_id = ic.alumno_id
+                WHERE ic.alumno_id = :al
+                  AND ic.activo = 1
+                  AND (eh.id IS NULL OR eh.estado <> 'aprobada')";
+        $params = [':al' => $alumnoId];
+        if ($cicloId !== null) {
+            $sql .= " AND mg.ciclo_id = :cid";
+            $params[':cid'] = $cicloId;
+        }
+        $sql .= " ORDER BY (COALESCE(eh.estado, 'pendiente') = 'con_correcciones') DESC,
+                           h.fecha_limite ASC, h.orden ASC
+                  LIMIT " . max(1, $limite);
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    public function obtenerEquiposAlumno(int $alumnoId, ?int $cicloId): array
+    {
+        $sql = "SELECT e.id AS equipo_id, e.nombre AS equipo_nombre,
+                       e.proyecto_id, e.materia_grupo_id,
+                       em.es_lider,
+                       mg.nombre AS materia_nombre, mg.grupo_codigo,
+                       pt.nombre AS proyecto_nombre
+                FROM equipo_miembros em
+                INNER JOIN equipos e ON e.id = em.equipo_id AND e.activo = 1 AND e.eliminado_en IS NULL
+                INNER JOIN materias_grupos mg ON mg.id = e.materia_grupo_id AND mg.activo = 1 AND mg.eliminado_en IS NULL
+                INNER JOIN proyectos_transversales pt ON pt.id = e.proyecto_id AND pt.activo = 1 AND pt.eliminado_en IS NULL
+                WHERE em.alumno_id = :al
+                  AND em.activo = 1";
+        $params = [':al' => $alumnoId];
+        if ($cicloId !== null) {
+            $sql .= " AND mg.ciclo_id = :cid";
+            $params[':cid'] = $cicloId;
+        }
+        $sql .= " ORDER BY e.id DESC";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($params);
+        $equipos = $stmt->fetchAll();
+
+        if (empty($equipos)) {
+            return [];
+        }
+
+        $stmtTotH = $this->db->prepare(
+            "SELECT COUNT(*) FROM hitos WHERE proyecto_id = :pid AND activo = 1 AND eliminado_en IS NULL"
+        );
+        $stmtMiembros = $this->db->prepare(
+            "SELECT em.alumno_id, em.es_lider,
+                    TRIM(CONCAT(u.nombre, ' ', u.apellidos)) AS nombre_completo,
+                    (SELECT COUNT(DISTINCT eh.hito_id)
+                     FROM evaluaciones_hito eh
+                     INNER JOIN hitos h ON h.id = eh.hito_id AND h.proyecto_id = :pid AND h.activo = 1 AND h.eliminado_en IS NULL
+                     WHERE eh.alumno_id = em.alumno_id
+                       AND eh.materia_grupo_id = :mg
+                       AND eh.estado = 'aprobada') AS hitos_aprobados
+             FROM equipo_miembros em
+             INNER JOIN usuarios u ON u.id = em.alumno_id AND u.activo = 1 AND u.eliminado_en IS NULL
+             WHERE em.equipo_id = :eid AND em.activo = 1
+             ORDER BY em.es_lider DESC, u.nombre ASC"
+        );
+
+        foreach ($equipos as &$eq) {
+            $stmtTotH->execute([':pid' => (int)$eq['proyecto_id']]);
+            $totH = (int)$stmtTotH->fetchColumn();
+
+            $stmtMiembros->execute([
+                ':pid' => (int)$eq['proyecto_id'],
+                ':mg'  => (int)$eq['materia_grupo_id'],
+                ':eid' => (int)$eq['equipo_id'],
+            ]);
+            $miembros = $stmtMiembros->fetchAll();
+
+            $aprobPersonal = 0;
+            $sumaAprobEq   = 0;
+            foreach ($miembros as &$m) {
+                $ap = (int)$m['hitos_aprobados'];
+                $sumaAprobEq += $ap;
+                if ((int)$m['alumno_id'] === $alumnoId) {
+                    $aprobPersonal = $ap;
+                }
+                $m['avance_pct'] = $totH > 0 ? min(100, (int)round(($ap / $totH) * 100)) : 0;
+            }
+            unset($m);
+
+            $eq['miembros']        = $miembros;
+            $eq['avance_personal'] = $totH > 0 ? min(100, (int)round(($aprobPersonal / $totH) * 100)) : 0;
+            $eq['avance_equipo']   = ($totH > 0 && !empty($miembros))
+                ? min(100, (int)round(($sumaAprobEq / (count($miembros) * $totH)) * 100))
+                : 0;
+        }
+        unset($eq);
+
+        return $equipos;
+    }
 }

@@ -118,6 +118,7 @@ class DirectivoUsuariosPresenter
                     'correo'          => $correo,
                     'password'        => $password,
                     'hijos_ids'       => $hijosIds,
+                    'parentesco' => trim((string)($_POST['parentesco'] ?? 'Padre/Tutor')) ?: 'Padre/Tutor',
                 ], $actorId, $ip);
 
                 $this->redirigirConMensaje('tutor', "Tutor {$nombre} ({$folio}) registrado y vinculado correctamente.");
@@ -211,6 +212,7 @@ class DirectivoUsuariosPresenter
                 $payload['grupo_codigo'] = $grupo;
                 $payload['curp']         = $curp;
                 $payload['tutor_ref']    = trim((string)($_POST['tutor_ref'] ?? ''));
+                
             } elseif ($tipo === 'tutor') {
                 $telefono = trim((string)($_POST['telefono'] ?? ''));
                 $hijosRaw = $_POST['hijos_ids'] ?? [];
@@ -222,6 +224,8 @@ class DirectivoUsuariosPresenter
 
                 $payload['telefono']  = $telefono;
                 $payload['hijos_ids'] = $hijosIds;
+                $payload['parentesco'] = trim((string)($_POST['parentesco'] ?? 'Padre/Tutor')) ?: 'Padre/Tutor';
+                
             }
 
             $this->usuariosModel->editarUsuario($usuarioId, $tipo, $payload, $actorId, $ip);

@@ -180,18 +180,30 @@ class DocenteModel
             "SELECT mg.id, mg.ciclo_id, mg.clave, mg.nombre, mg.color_hex,
                     mg.carrera_id, c.nombre AS carrera_nombre,
                     mg.semestre, mg.grado, mg.grupo_codigo,
-                    mg.proyecto_actual_id
+                    mg.docente_id, mg.proyecto_actual_id
              FROM materias_grupos mg
              INNER JOIN carreras c ON c.id = mg.carrera_id
              WHERE mg.id = :mgid
-               AND mg.docente_id = :did
                AND mg.activo = 1
                AND mg.eliminado_en IS NULL
+               AND (
+                   mg.docente_id = :did1
+                   OR EXISTS (
+                       SELECT 1
+                       FROM proyectos_transversales pt
+                       LEFT JOIN clase_proyectos cp ON cp.proyecto_id = pt.id AND cp.materia_grupo_id = mg.id
+                       INNER JOIN proyecto_docentes pdoc ON pdoc.proyecto_id = pt.id AND pdoc.docente_id = :did2 AND pdoc.activo = 1
+                       WHERE pt.activo = 1
+                         AND pt.eliminado_en IS NULL
+                         AND (cp.materia_grupo_id IS NOT NULL OR pt.id = mg.proyecto_actual_id)
+                   )
+               )
              LIMIT 1"
         );
         $stmt->execute([
             ':mgid' => $materiaGrupoId,
-            ':did'  => $docenteId,
+            ':did1' => $docenteId,
+            ':did2' => $docenteId,
         ]);
         $clase = $stmt->fetch();
         return $clase ?: null;
@@ -199,8 +211,13 @@ class DocenteModel
 
     public function obtenerProyectosDeClase(int $materiaGrupoId, ?int $proyectoActualId): array
     {
-        $sql = "SELECT DISTINCT pt.id, pt.nombre, pt.descripcion, pt.fecha_inicio, pt.fecha_fin, pt.estado
+        $sql = "SELECT DISTINCT pt.id, pt.nombre, pt.descripcion, pt.metas,
+                       pt.productos_esperados, pt.tipo_aprobacion,
+                       pt.docente_responsable_id, pt.fecha_inicio, pt.fecha_fin, pt.estado,
+                       TRIM(CONCAT(pd.titulo_academico, ' ', ul.nombre, ' ', ul.apellidos)) AS lider_nombre
                 FROM proyectos_transversales pt
+                INNER JOIN usuarios ul ON ul.id = pt.docente_responsable_id
+                INNER JOIN perfiles_docente pd ON pd.usuario_id = pt.docente_responsable_id
                 LEFT JOIN clase_proyectos cp ON cp.proyecto_id = pt.id AND cp.materia_grupo_id = :mgid
                 WHERE pt.activo = 1
                   AND pt.eliminado_en IS NULL
@@ -266,13 +283,13 @@ class DocenteModel
 
     public function registrarEvaluacionHito(array $d, int $docenteId, string $docenteNombre, string $ip): array
     {
-        $materiaId   = (int)$d['materia_grupo_id'];
-        $hitoId      = (int)$d['hito_id'];
-        $alumnoId    = (int)$d['alumno_id'];
-        $nivel       = (string)$d['nivel_dominio'];
-        $estado      = (string)$d['estado'];
-        $retro       = trim((string)$d['retroalimentacion']);
-        $aTiempo     = (int)$d['entregado_a_tiempo'] === 1 ? 1 : 0;
+        $materiaId = (int)$d['materia_grupo_id'];
+        $hitoId    = (int)$d['hito_id'];
+        $alumnoId  = (int)$d['alumno_id'];
+        $nivel     = (string)$d['nivel_dominio'];
+        $estado    = (string)$d['estado'];
+        $retro     = trim((string)$d['retroalimentacion']);
+        $aTiempo   = (int)$d['entregado_a_tiempo'] === 1 ? 1 : 0;
 
         $clase = $this->obtenerDetalleClase($docenteId, $materiaId);
         if (!$clase) {
@@ -289,8 +306,8 @@ class DocenteModel
         }
 
         $stmtHito = $this->db->prepare(
-            "SELECT h.id, h.proyecto_id, h.orden, h.nombre AS hito_nombre, h.fecha_limite,
-                    pt.nombre AS proyecto_nombre
+            "SELECT h.id, h.proyecto_id, h.orden, h.nombre AS hito_nombre, h.fecha_limite, h.xp_base,
+                    pt.nombre AS proyecto_nombre, pt.tipo_aprobacion, pt.docente_responsable_id
              FROM hitos h
              INNER JOIN proyectos_transversales pt ON pt.id = h.proyecto_id
              LEFT JOIN clase_proyectos cp ON cp.proyecto_id = pt.id AND cp.materia_grupo_id = :mg
@@ -310,25 +327,94 @@ class DocenteModel
             throw new RuntimeException('El hito indicado no pertenece a un proyecto vinculado a esta clase.');
         }
 
+        $xpBase = max(50, (int)($hito['xp_base'] ?? 200));
         $escala = [
-            'Estrategico' => ['calif' => 100.00, 'xp' => 250, 'label' => 'Estratégico'],
-            'Autonomo'    => ['calif' => 90.00,  'xp' => 200, 'label' => 'Autónomo'],
-            'Resolutivo'  => ['calif' => 80.00,  'xp' => 150, 'label' => 'Resolutivo'],
-            'Receptivo'   => ['calif' => 70.00,  'xp' => 100, 'label' => 'Receptivo'],
-            'Preformal'   => ['calif' => 50.00,  'xp' => 0,   'label' => 'Preformal'],
+            'Estrategico' => ['calif' => 100.00, 'xp' => (int)round($xpBase * 1.25), 'label' => 'Estratégico'],
+            'Autonomo'    => ['calif' => 90.00,  'xp' => (int)round($xpBase * 1.00), 'label' => 'Autónomo'],
+            'Resolutivo'  => ['calif' => 80.00,  'xp' => (int)round($xpBase * 0.75), 'label' => 'Resolutivo'],
+            'Receptivo'   => ['calif' => 70.00,  'xp' => (int)round($xpBase * 0.50), 'label' => 'Receptivo'],
+            'Preformal'   => ['calif' => 50.00,  'xp' => 0,                          'label' => 'Preformal'],
         ];
+
+        // Evaluación por rúbrica analítica (si el docente seleccionó criterios)
+        $detallesRubrica = [];
+        $califCalculada  = null;
+        $criteriosInput  = is_array($d['criterios_niveles'] ?? null) ? $d['criterios_niveles'] : [];
+
+        if (!empty($criteriosInput)) {
+            $sumaPonderada = 0.0;
+            $sumaPesos     = 0.0;
+
+            $stmtValCrit = $this->db->prepare(
+                "SELECT rc.id AS criterio_id, rc.peso_porcentual, rn.id AS nivel_id, rn.puntaje_base
+                 FROM rubrica_criterios rc
+                 INNER JOIN rubrica_niveles rn ON rn.criterio_id = rc.id AND rn.id = :nid
+                 WHERE rc.id = :cid AND rc.activo = 1
+                 LIMIT 1"
+            );
+
+            foreach ($criteriosInput as $cidRaw => $nidRaw) {
+                $cid = (int)$cidRaw;
+                $nid = (int)$nidRaw;
+                if ($cid <= 0 || $nid <= 0) {
+                    continue;
+                }
+                $stmtValCrit->execute([':cid' => $cid, ':nid' => $nid]);
+                $rowCrit = $stmtValCrit->fetch();
+                if (!$rowCrit) {
+                    continue;
+                }
+                $peso   = (float)$rowCrit['peso_porcentual'];
+                $pts    = (float)$rowCrit['puntaje_base'];
+                $aporte = round(($pts * $peso) / 100.0, 2);
+
+                $sumaPonderada += $aporte;
+                $sumaPesos     += $peso;
+                $detallesRubrica[] = [
+                    'criterio_id'      => (int)$rowCrit['criterio_id'],
+                    'nivel_id'         => (int)$rowCrit['nivel_id'],
+                    'puntaje_obtenido' => $aporte,
+                ];
+            }
+
+            if (!empty($detallesRubrica) && $sumaPesos > 0) {
+                $califCalculada = round(($sumaPonderada / $sumaPesos) * 100.0, 2);
+                $nivel = match (true) {
+                    $califCalculada >= 95.0 => 'Estrategico',
+                    $califCalculada >= 85.0 => 'Autonomo',
+                    $califCalculada >= 75.0 => 'Resolutivo',
+                    $califCalculada >= 60.0 => 'Receptivo',
+                    default                 => 'Preformal',
+                };
+            }
+        }
 
         if (!isset($escala[$nivel])) {
             throw new RuntimeException('Nivel de dominio socioformativo no válido.');
         }
 
         if ($nivel === 'Preformal') {
-            $estado = 'con_correcciones';
+            $estadoFinal = 'con_correcciones';
+        } elseif (in_array($estado, ['en_revision', 'con_correcciones', 'aprobada'], true)) {
+            $estadoFinal = $estado;
+        } else {
+            $estadoFinal = 'aprobada';
         }
-        $estadoFinal = ($estado === 'con_correcciones') ? 'con_correcciones' : 'aprobada';
-        $calif100    = $escala[$nivel]['calif'];
-        $xpObjetivo  = ($estadoFinal === 'aprobada') ? $escala[$nivel]['xp'] : 0;
-        $labelNivel  = $escala[$nivel]['label'];
+
+        // Regla de aprobación colegiada
+        if (
+            $hito['tipo_aprobacion'] === 'docente_lider'
+            && $estadoFinal === 'aprobada'
+            && $docenteId !== (int)$hito['docente_responsable_id']
+        ) {
+            throw new RuntimeException(
+                'Este proyecto requiere aprobación final del docente líder. Puedes guardar tu seguimiento como "En revisión" o "Con correcciones".'
+            );
+        }
+
+        $calif100   = $califCalculada !== null ? $califCalculada : $escala[$nivel]['calif'];
+        $xpObjetivo = ($estadoFinal === 'aprobada') ? $escala[$nivel]['xp'] : 0;
+        $labelNivel = $escala[$nivel]['label'];
 
         try {
             $this->db->beginTransaction();
@@ -342,11 +428,11 @@ class DocenteModel
             $stmtPrev->execute([':hid' => $hitoId, ':mg' => $materiaId, ':al' => $alumnoId]);
             $prev = $stmtPrev->fetch();
 
-            $xpPrevio        = $prev ? (int)$prev['xp_otorgado'] : 0;
-            $xpGuardado      = max($xpPrevio, $xpObjetivo);
-            $xpDelta         = max(0, $xpGuardado - $xpPrevio);
-            $eraAprobada     = $prev && $prev['estado'] === 'aprobada';
-            $tuvoCorreccion  = $prev && $prev['estado'] === 'con_correcciones';
+            $xpPrevio       = $prev ? (int)$prev['xp_otorgado'] : 0;
+            $xpGuardado     = max($xpPrevio, $xpObjetivo);
+            $xpDelta        = max(0, $xpGuardado - $xpPrevio);
+            $eraAprobada    = $prev && $prev['estado'] === 'aprobada';
+            $tuvoCorreccion = $prev && $prev['estado'] === 'con_correcciones';
 
             if ($prev) {
                 $evalId = (int)$prev['id'];
@@ -396,6 +482,24 @@ class DocenteModel
                 $evalId = (int)$this->db->lastInsertId();
             }
 
+            if (!empty($detallesRubrica)) {
+                $this->db->prepare("DELETE FROM evaluacion_detalle_criterio WHERE evaluacion_hito_id = :eid")
+                         ->execute([':eid' => $evalId]);
+
+                $stmtDet = $this->db->prepare(
+                    "INSERT INTO evaluacion_detalle_criterio (evaluacion_hito_id, criterio_id, nivel_id, puntaje_obtenido)
+                     VALUES (:eid, :cid, :nid, :pts)"
+                );
+                foreach ($detallesRubrica as $det) {
+                    $stmtDet->execute([
+                        ':eid' => $evalId,
+                        ':cid' => $det['criterio_id'],
+                        ':nid' => $det['nivel_id'],
+                        ':pts' => $det['puntaje_obtenido'],
+                    ]);
+                }
+            }
+
             $this->db->prepare(
                 "INSERT INTO historial_revisiones_hito
                     (evaluacion_hito_id, docente_id, estado_registrado, nivel_dominio, calificacion_100, retroalimentacion)
@@ -442,7 +546,13 @@ class DocenteModel
                 $tuvoCorreccion
             );
 
-            $msgAlumno = "{$docenteNombre} evaluó {$hito['hito_nombre']} ({$hito['proyecto_nombre']}) con nivel {$labelNivel}" . ($xpDelta > 0 ? " (+{$xpDelta} XP)." : '.');
+            $estadoTexto = match ($estadoFinal) {
+                'aprobada'         => 'aprobó',
+                'con_correcciones' => 'solicitó correcciones en',
+                default            => 'marcó en revisión',
+            };
+
+            $msgAlumno = "{$docenteNombre} {$estadoTexto} {$hito['hito_nombre']} ({$hito['proyecto_nombre']}) con nivel {$labelNivel}" . ($xpDelta > 0 ? " (+{$xpDelta} XP)." : '.');
             $this->db->prepare(
                 "INSERT INTO notificaciones (usuario_id, categoria, tipo, titulo, mensaje, url_destino, leida)
                  VALUES (:uid, 'evaluaciones', 'evaluacion', 'Evaluación Registrada', :msg, :url, 0)"
@@ -471,7 +581,7 @@ class DocenteModel
             $tutoresIds = $stmtTut->fetchAll(PDO::FETCH_COLUMN);
 
             if (!empty($tutoresIds)) {
-                $msgTutor = "{$docenteNombre} evaluó a {$alInfo['nombre']} en {$hito['hito_nombre']} ({$clase['nombre']}) con nivel {$labelNivel}.";
+                $msgTutor = "{$docenteNombre} {$estadoTexto} {$hito['hito_nombre']} de {$alInfo['nombre']} ({$clase['nombre']}) con nivel {$labelNivel}.";
                 $stmtNT = $this->db->prepare(
                     "INSERT INTO notificaciones (usuario_id, alumno_relacionado_id, categoria, tipo, titulo, mensaje, url_destino, leida)
                      VALUES (:tid, :al, 'evaluaciones', 'evaluacion', 'Evaluación Registrada', :msg, '/tutor/historial', 0)"
@@ -508,6 +618,25 @@ class DocenteModel
                         ':pid'  => (int)$hito['proyecto_id'],
                         ':desc' => mb_substr($descAlerta, 0, 255),
                     ]);
+                }
+
+                // Notificar al docente líder si otro docente registró nivel Preformal y tiene activa la preferencia
+                $liderId = (int)$hito['docente_responsable_id'];
+                if ($liderId !== $docenteId) {
+                    $stmtPref = $this->db->prepare("SELECT notif_foco_rojo FROM perfiles_docente WHERE usuario_id = :uid LIMIT 1");
+                    $stmtPref->execute([':uid' => $liderId]);
+                    if ((int)$stmtPref->fetchColumn() === 1) {
+                        $msgLider = "Foco rojo: {$alInfo['nombre']} obtuvo Preformal en {$hito['hito_nombre']} ({$clase['nombre']}).";
+                        $this->db->prepare(
+                            "INSERT INTO notificaciones (usuario_id, alumno_relacionado_id, categoria, tipo, titulo, mensaje, url_destino, leida)
+                             VALUES (:lid, :al, 'evaluaciones', 'alerta_rendimiento', 'Alerta de Foco Rojo', :msg, :url, 0)"
+                        )->execute([
+                            ':lid' => $liderId,
+                            ':al'  => $alumnoId,
+                            ':msg' => mb_substr($msgLider, 0, 255),
+                            ':url' => '/docente/clase/' . $materiaId,
+                        ]);
+                    }
                 }
             }
 
@@ -590,45 +719,55 @@ class DocenteModel
 
         $desbloqueadas = [];
 
+        // 1. Puntualidad de Bronce
         if ($aTiempo === 1) {
             $this->intentarOtorgarInsignia($alumnoId, 'puntualidad_bronce', $desbloqueadas);
         }
 
+        // 2. Arranque Estratégico
         if ($ordenHito === 1 && in_array($nivel, ['Autonomo', 'Estrategico'], true) && !$tuvoCorreccion) {
             $this->intentarOtorgarInsignia($alumnoId, 'arranque_estrategico', $desbloqueadas);
         }
 
+        // 3. Racha de Fuego (meta configurable)
+        $metaRacha = $this->obtenerMetaInsignia('racha_fuego', 3);
         $stmtRacha = $this->db->prepare("SELECT racha_entregas_tiempo FROM perfiles_alumno WHERE usuario_id = :al LIMIT 1");
         $stmtRacha->execute([':al' => $alumnoId]);
-        if ((int)$stmtRacha->fetchColumn() >= 3) {
+        if ((int)$stmtRacha->fetchColumn() >= $metaRacha) {
             $this->intentarOtorgarInsignia($alumnoId, 'racha_fuego', $desbloqueadas);
         }
 
+        // 4. Resiliencia Académica
         if ($tuvoCorreccion && in_array($nivel, ['Autonomo', 'Estrategico'], true)) {
             $this->intentarOtorgarInsignia($alumnoId, 'resiliencia_academica', $desbloqueadas);
         }
 
+        // 5. Sabiduría Compartida (meta configurable)
+        $metaSabiduria = $this->obtenerMetaInsignia('sabiduria_compartida', 5);
         $stmtDest = $this->db->prepare(
             "SELECT COUNT(*) FROM evaluaciones_hito
              WHERE alumno_id = :al AND estado = 'aprobada' AND nivel_dominio IN ('Autonomo', 'Estrategico')"
         );
         $stmtDest->execute([':al' => $alumnoId]);
-        if ((int)$stmtDest->fetchColumn() >= 5) {
+        if ((int)$stmtDest->fetchColumn() >= $metaSabiduria) {
             $this->intentarOtorgarInsignia($alumnoId, 'sabiduria_compartida', $desbloqueadas);
         }
 
-        $stmtUlt3 = $this->db->prepare(
+        // 6. El Perfeccionista (N Estratégicos seguidos, meta configurable)
+        $metaPerf = max(1, $this->obtenerMetaInsignia('perfeccionista', 3));
+        $stmtUlt = $this->db->prepare(
             "SELECT nivel_dominio FROM evaluaciones_hito
              WHERE alumno_id = :al AND estado = 'aprobada'
              ORDER BY evaluado_en DESC
-             LIMIT 3"
+             LIMIT {$metaPerf}"
         );
-        $stmtUlt3->execute([':al' => $alumnoId]);
-        $ult3 = $stmtUlt3->fetchAll(PDO::FETCH_COLUMN);
-        if (count($ult3) === 3 && count(array_filter($ult3, fn($n) => $n === 'Estrategico')) === 3) {
+        $stmtUlt->execute([':al' => $alumnoId]);
+        $ultimas = $stmtUlt->fetchAll(PDO::FETCH_COLUMN);
+        if (count($ultimas) === $metaPerf && count(array_filter($ultimas, fn($n) => $n === 'Estrategico')) === $metaPerf) {
             $this->intentarOtorgarInsignia($alumnoId, 'perfeccionista', $desbloqueadas);
         }
 
+        // 7. Pionero ABP (100% de hitos del proyecto actual)
         $stmtTotH = $this->db->prepare("SELECT COUNT(*) FROM hitos WHERE proyecto_id = :pid AND activo = 1 AND eliminado_en IS NULL");
         $stmtTotH->execute([':pid' => $proyectoId]);
         $totalHitosProy = (int)$stmtTotH->fetchColumn();
@@ -646,7 +785,99 @@ class DocenteModel
             }
         }
 
+        // 8. Mente Analítica (fases intermedias orden=2 aprobadas sin correcciones previas)
+        $metaAnalit = $this->obtenerMetaInsignia('mente_analitica', 2);
+        $stmtAnalit = $this->db->prepare(
+            "SELECT COUNT(*)
+             FROM evaluaciones_hito eh
+             INNER JOIN hitos h ON h.id = eh.hito_id
+             WHERE eh.alumno_id = :al
+               AND eh.estado = 'aprobada'
+               AND h.orden = 2
+               AND NOT EXISTS (
+                   SELECT 1 FROM historial_revisiones_hito hr
+                   WHERE hr.evaluacion_hito_id = eh.id AND hr.estado_registrado = 'con_correcciones'
+               )"
+        );
+        $stmtAnalit->execute([':al' => $alumnoId]);
+        if ((int)$stmtAnalit->fetchColumn() >= $metaAnalit) {
+            $this->intentarOtorgarInsignia($alumnoId, 'mente_analitica', $desbloqueadas);
+        }
+
+        // 9. Comunicador Experto (cierres de proyecto en nivel Estratégico)
+        $metaCom = $this->obtenerMetaInsignia('comunicador_experto', 2);
+        $stmtCom = $this->db->prepare(
+            "SELECT COUNT(*)
+             FROM evaluaciones_hito eh
+             INNER JOIN hitos h ON h.id = eh.hito_id
+             WHERE eh.alumno_id = :al
+               AND eh.estado = 'aprobada'
+               AND eh.nivel_dominio = 'Estrategico'
+               AND h.orden = (
+                   SELECT MAX(h2.orden) FROM hitos h2
+                   WHERE h2.proyecto_id = h.proyecto_id AND h2.activo = 1 AND h2.eliminado_en IS NULL
+               )"
+        );
+        $stmtCom->execute([':al' => $alumnoId]);
+        if ((int)$stmtCom->fetchColumn() >= $metaCom) {
+            $this->intentarOtorgarInsignia($alumnoId, 'comunicador_experto', $desbloqueadas);
+        }
+
+        // 10. Sinergia Transversal (Hito 1 y 2 aprobados en todas las clases activas del alumno)
+        $stmtSin = $this->db->prepare(
+            "SELECT COUNT(h.id) AS esperados,
+                    COUNT(CASE WHEN eh.estado = 'aprobada' THEN 1 END) AS aprobados
+             FROM inscripciones_clase ic
+             INNER JOIN materias_grupos mg ON mg.id = ic.materia_grupo_id AND mg.activo = 1 AND mg.eliminado_en IS NULL
+             INNER JOIN hitos h ON h.proyecto_id = mg.proyecto_actual_id AND h.activo = 1 AND h.eliminado_en IS NULL AND h.orden IN (1, 2)
+             LEFT JOIN evaluaciones_hito eh
+                    ON eh.hito_id = h.id AND eh.materia_grupo_id = mg.id AND eh.alumno_id = ic.alumno_id
+             WHERE ic.alumno_id = :al AND ic.activo = 1"
+        );
+        $stmtSin->execute([':al' => $alumnoId]);
+        $sinRow = $stmtSin->fetch() ?: ['esperados' => 0, 'aprobados' => 0];
+        if ((int)$sinRow['esperados'] >= 2 && (int)$sinRow['aprobados'] >= (int)$sinRow['esperados']) {
+            $this->intentarOtorgarInsignia($alumnoId, 'sinergia_transversal', $desbloqueadas);
+        }
+
+        // 11. Proyecto Final Épico (100% de hitos aprobados en todas sus clases activas)
+        $stmtTotAct = $this->db->prepare(
+            "SELECT COUNT(h.id) AS total_hitos,
+                    COUNT(CASE WHEN eh.estado = 'aprobada' THEN 1 END) AS aprobados
+             FROM inscripciones_clase ic
+             INNER JOIN materias_grupos mg ON mg.id = ic.materia_grupo_id AND mg.activo = 1 AND mg.eliminado_en IS NULL
+             INNER JOIN hitos h ON h.proyecto_id = mg.proyecto_actual_id AND h.activo = 1 AND h.eliminado_en IS NULL
+             LEFT JOIN evaluaciones_hito eh
+                    ON eh.hito_id = h.id AND eh.materia_grupo_id = mg.id AND eh.alumno_id = ic.alumno_id
+             WHERE ic.alumno_id = :al AND ic.activo = 1"
+        );
+        $stmtTotAct->execute([':al' => $alumnoId]);
+        $totActRow = $stmtTotAct->fetch() ?: ['total_hitos' => 0, 'aprobados' => 0];
+        $todoAl100 = (int)$totActRow['total_hitos'] > 0 && (int)$totActRow['aprobados'] >= (int)$totActRow['total_hitos'];
+
+        if ($todoAl100) {
+            $this->intentarOtorgarInsignia($alumnoId, 'proyecto_final_epico', $desbloqueadas);
+        }
+
+        // 12. Leyenda Martinie (se evalúa al final tras sumar XP de insignias previas)
+        if ($todoAl100) {
+            $metaLeyenda = $this->obtenerMetaInsignia('leyenda_martinie', 1500);
+            $stmtXpFin = $this->db->prepare("SELECT xp_total FROM perfiles_alumno WHERE usuario_id = :al LIMIT 1");
+            $stmtXpFin->execute([':al' => $alumnoId]);
+            if ((int)$stmtXpFin->fetchColumn() >= $metaLeyenda) {
+                $this->intentarOtorgarInsignia($alumnoId, 'leyenda_martinie', $desbloqueadas);
+            }
+        }
+
         return $desbloqueadas;
+    }
+
+    private function obtenerMetaInsignia(string $clave, int $default): int
+    {
+        $stmt = $this->db->prepare("SELECT valor_meta FROM insignias WHERE clave = :cl AND activo = 1 LIMIT 1");
+        $stmt->execute([':cl' => $clave]);
+        $val = $stmt->fetchColumn();
+        return ($val !== false && (int)$val > 0) ? (int)$val : $default;
     }
 
     private function intentarOtorgarInsignia(int $alumnoId, string $claveInsignia, array &$desbloqueadas): void

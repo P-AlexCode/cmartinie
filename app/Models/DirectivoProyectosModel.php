@@ -43,8 +43,9 @@ class DirectivoProyectosModel
 
     public function obtenerProyectos(?int $cicloId): array
     {
-        $sql = "SELECT pt.id, pt.ciclo_id, pt.nombre, pt.semestre, pt.grado,
-                       pt.docente_responsable_id,
+        $sql = "SELECT pt.id, pt.ciclo_id, pt.nombre, pt.descripcion, pt.metas,
+                       pt.productos_esperados, pt.tipo_aprobacion,
+                       pt.semestre, pt.grado, pt.docente_responsable_id,
                        TRIM(CONCAT(pd.titulo_academico, ' ', u.nombre, ' ', u.apellidos)) AS docente_nombre,
                        pd.clave_empleado AS docente_clave,
                        pt.fecha_inicio, pt.fecha_fin, pt.estado, pt.activo
@@ -91,7 +92,7 @@ class DirectivoProyectosModel
         }
 
         $stmtHit = $this->db->prepare(
-            "SELECT id, proyecto_id, orden, nombre, fecha_limite
+            "SELECT id, proyecto_id, orden, nombre, descripcion, fecha_limite, xp_base
              FROM hitos
              WHERE proyecto_id IN ({$placeholders})
                AND activo = 1
@@ -103,17 +104,49 @@ class DirectivoProyectosModel
         foreach ($stmtHit->fetchAll() as $row) {
             $pid = (int)$row['proyecto_id'];
             $hitosPorProy[$pid][] = [
-                'id'     => (int)$row['id'],
-                'orden'  => (int)$row['orden'],
-                'nombre' => $row['nombre'],
-                'fecha'  => $row['fecha_limite'],
+                'id'          => (int)$row['id'],
+                'orden'       => (int)$row['orden'],
+                'nombre'      => $row['nombre'],
+                'descripcion' => $row['descripcion'] ?? '',
+                'fecha'       => $row['fecha_limite'],
+                'xp_base'     => (int)$row['xp_base'],
+            ];
+        }
+
+        $stmtCol = $this->db->prepare(
+            "SELECT pdoc.proyecto_id, pdoc.docente_id, pdoc.rol_colegiado, pdoc.responsabilidades,
+                    TRIM(CONCAT(pd.titulo_academico, ' ', u.nombre, ' ', u.apellidos)) AS docente_nombre,
+                    pd.clave_empleado
+             FROM proyecto_docentes pdoc
+             INNER JOIN usuarios u ON u.id = pdoc.docente_id
+             INNER JOIN perfiles_docente pd ON pd.usuario_id = pdoc.docente_id
+             WHERE pdoc.proyecto_id IN ({$placeholders})
+               AND pdoc.activo = 1
+             ORDER BY FIELD(pdoc.rol_colegiado, 'lider', 'colaborador'), u.nombre ASC"
+        );
+        $stmtCol->execute($ids);
+        $colabsPorProy = [];
+        $liderRespPorProy = [];
+        foreach ($stmtCol->fetchAll() as $row) {
+            $pid = (int)$row['proyecto_id'];
+            if ($row['rol_colegiado'] === 'lider') {
+                $liderRespPorProy[$pid] = $row['responsabilidades'] ?? '';
+                continue;
+            }
+            $colabsPorProy[$pid][] = [
+                'docente_id'        => (int)$row['docente_id'],
+                'label'             => $row['docente_nombre'] . ' (' . $row['clave_empleado'] . ')',
+                'nombre'            => $row['docente_nombre'],
+                'responsabilidades' => $row['responsabilidades'] ?? '',
             ];
         }
 
         foreach ($proyectos as &$p) {
             $pid = (int)$p['id'];
-            $p['carreras'] = $carrerasPorProy[$pid] ?? [];
-            $p['hitos']    = $hitosPorProy[$pid] ?? [];
+            $p['carreras']              = $carrerasPorProy[$pid] ?? [];
+            $p['hitos']                 = $hitosPorProy[$pid] ?? [];
+            $p['colaboradores']         = $colabsPorProy[$pid] ?? [];
+            $p['lider_responsabilidad'] = $liderRespPorProy[$pid] ?? '';
         }
         unset($p);
 
@@ -166,28 +199,35 @@ class DirectivoProyectosModel
 
             $stmt = $this->db->prepare(
                 "INSERT INTO proyectos_transversales
-                    (ciclo_id, nombre, semestre, grado, docente_responsable_id, fecha_inicio, fecha_fin, estado, activo)
+                    (ciclo_id, nombre, descripcion, metas, productos_esperados,
+                     semestre, grado, docente_responsable_id, tipo_aprobacion,
+                     fecha_inicio, fecha_fin, estado, activo)
                  VALUES
-                    (:ciclo, :nombre, :sem, :grado, :docente, :inicio, :fin, 'en_curso', 1)"
+                    (:ciclo, :nombre, :desc, :metas, :prod,
+                     :sem, :grado, :docente, :tipo_aprob,
+                     :inicio, :fin, 'en_curso', 1)"
             );
             $stmt->execute([
-                ':ciclo'   => $d['ciclo_id'],
-                ':nombre'  => $d['nombre'],
-                ':sem'     => $d['semestre'],
-                ':grado'   => $d['grado'],
-                ':docente' => $d['docente_id'],
-                ':inicio'  => $d['fecha_inicio'],
-                ':fin'     => $d['fecha_fin'],
+                ':ciclo'      => $d['ciclo_id'],
+                ':nombre'     => $d['nombre'],
+                ':desc'       => $d['descripcion'] !== '' ? $d['descripcion'] : null,
+                ':metas'      => $d['metas'] !== '' ? $d['metas'] : null,
+                ':prod'       => $d['productos_esperados'] !== '' ? $d['productos_esperados'] : null,
+                ':sem'        => $d['semestre'],
+                ':grado'      => $d['grado'],
+                ':docente'    => $d['docente_id'],
+                ':tipo_aprob' => $d['tipo_aprobacion'],
+                ':inicio'     => $d['fecha_inicio'],
+                ':fin'        => $d['fecha_fin'],
             ]);
             $proyectoId = (int)$this->db->lastInsertId();
 
-            $this->db->prepare(
-                "INSERT INTO proyecto_docentes (proyecto_id, docente_id, rol_colegiado, activo)
-                 VALUES (:pid, :did, 'lider', 1)"
-            )->execute([
-                ':pid' => $proyectoId,
-                ':did' => $d['docente_id'],
-            ]);
+            $this->sincronizarDocentesColegiados(
+                $proyectoId,
+                (int)$d['docente_id'],
+                (string)($d['lider_responsabilidad'] ?? ''),
+                $d['colaboradores'] ?? []
+            );
 
             $stmtCar = $this->db->prepare(
                 "INSERT INTO proyecto_carreras (proyecto_id, carrera_id) VALUES (:pid, :cid)"
@@ -200,15 +240,17 @@ class DirectivoProyectosModel
             }
 
             $stmtHito = $this->db->prepare(
-                "INSERT INTO hitos (proyecto_id, orden, nombre, fecha_limite, xp_base, activo)
-                 VALUES (:pid, :orden, :nombre, :fecha, 200, 1)"
+                "INSERT INTO hitos (proyecto_id, orden, nombre, descripcion, fecha_limite, xp_base, activo)
+                 VALUES (:pid, :orden, :nombre, :desc, :fecha, :xp, 1)"
             );
             foreach ($d['hitos'] as $idx => $hito) {
                 $stmtHito->execute([
                     ':pid'    => $proyectoId,
                     ':orden'  => $idx + 1,
                     ':nombre' => $hito['nombre'],
+                    ':desc'   => $hito['descripcion'] !== '' ? $hito['descripcion'] : null,
                     ':fecha'  => $hito['fecha'],
+                    ':xp'     => $hito['xp_base'],
                 ]);
             }
 
@@ -232,34 +274,36 @@ class DirectivoProyectosModel
             $this->db->prepare(
                 "UPDATE proyectos_transversales
                  SET nombre = :nombre,
+                     descripcion = :desc,
+                     metas = :metas,
+                     productos_esperados = :prod,
                      semestre = :sem,
                      grado = :grado,
                      docente_responsable_id = :docente,
+                     tipo_aprobacion = :tipo_aprob,
                      fecha_inicio = :inicio,
                      fecha_fin = :fin
                  WHERE id = :id AND eliminado_en IS NULL"
             )->execute([
-                ':nombre'  => $d['nombre'],
-                ':sem'     => $d['semestre'],
-                ':grado'   => $d['grado'],
-                ':docente' => $d['docente_id'],
-                ':inicio'  => $d['fecha_inicio'],
-                ':fin'     => $d['fecha_fin'],
-                ':id'      => $proyectoId,
+                ':nombre'     => $d['nombre'],
+                ':desc'       => $d['descripcion'] !== '' ? $d['descripcion'] : null,
+                ':metas'      => $d['metas'] !== '' ? $d['metas'] : null,
+                ':prod'       => $d['productos_esperados'] !== '' ? $d['productos_esperados'] : null,
+                ':sem'        => $d['semestre'],
+                ':grado'      => $d['grado'],
+                ':docente'    => $d['docente_id'],
+                ':tipo_aprob' => $d['tipo_aprobacion'],
+                ':inicio'     => $d['fecha_inicio'],
+                ':fin'        => $d['fecha_fin'],
+                ':id'         => $proyectoId,
             ]);
 
-            $this->db->prepare(
-                "UPDATE proyecto_docentes SET rol_colegiado = 'colaborador' WHERE proyecto_id = :pid"
-            )->execute([':pid' => $proyectoId]);
-
-            $this->db->prepare(
-                "INSERT INTO proyecto_docentes (proyecto_id, docente_id, rol_colegiado, activo)
-                 VALUES (:pid, :did, 'lider', 1)
-                 ON DUPLICATE KEY UPDATE rol_colegiado = 'lider', activo = 1"
-            )->execute([
-                ':pid' => $proyectoId,
-                ':did' => $d['docente_id'],
-            ]);
+            $this->sincronizarDocentesColegiados(
+                $proyectoId,
+                (int)$d['docente_id'],
+                (string)($d['lider_responsabilidad'] ?? ''),
+                $d['colaboradores'] ?? []
+            );
 
             $this->db->prepare("DELETE FROM proyecto_carreras WHERE proyecto_id = :pid")
                      ->execute([':pid' => $proyectoId]);
@@ -276,12 +320,12 @@ class DirectivoProyectosModel
 
             $stmtUpdHito = $this->db->prepare(
                 "UPDATE hitos
-                 SET orden = :orden, nombre = :nombre, fecha_limite = :fecha
+                 SET orden = :orden, nombre = :nombre, descripcion = :desc, fecha_limite = :fecha, xp_base = :xp
                  WHERE id = :hid AND proyecto_id = :pid AND eliminado_en IS NULL"
             );
             $stmtInsHito = $this->db->prepare(
-                "INSERT INTO hitos (proyecto_id, orden, nombre, fecha_limite, xp_base, activo)
-                 VALUES (:pid, :orden, :nombre, :fecha, 200, 1)"
+                "INSERT INTO hitos (proyecto_id, orden, nombre, descripcion, fecha_limite, xp_base, activo)
+                 VALUES (:pid, :orden, :nombre, :desc, :fecha, :xp, 1)"
             );
 
             foreach ($d['hitos'] as $idx => $hito) {
@@ -290,7 +334,9 @@ class DirectivoProyectosModel
                     $stmtUpdHito->execute([
                         ':orden'  => $idx + 1,
                         ':nombre' => $hito['nombre'],
+                        ':desc'   => $hito['descripcion'] !== '' ? $hito['descripcion'] : null,
                         ':fecha'  => $hito['fecha'],
+                        ':xp'     => $hito['xp_base'],
                         ':hid'    => $hitoId,
                         ':pid'    => $proyectoId,
                     ]);
@@ -299,7 +345,9 @@ class DirectivoProyectosModel
                         ':pid'    => $proyectoId,
                         ':orden'  => $idx + 1,
                         ':nombre' => $hito['nombre'],
+                        ':desc'   => $hito['descripcion'] !== '' ? $hito['descripcion'] : null,
                         ':fecha'  => $hito['fecha'],
+                        ':xp'     => $hito['xp_base'],
                     ]);
                 }
             }
@@ -381,6 +429,40 @@ class DirectivoProyectosModel
                 $this->db->rollBack();
             }
             throw $e;
+        }
+    }
+
+    private function sincronizarDocentesColegiados(int $proyectoId, int $liderId, string $liderResp, array $colaboradores): void
+    {
+        $this->db->prepare(
+            "UPDATE proyecto_docentes SET activo = 0 WHERE proyecto_id = :pid"
+        )->execute([':pid' => $proyectoId]);
+
+        $stmtUpsert = $this->db->prepare(
+            "INSERT INTO proyecto_docentes (proyecto_id, docente_id, rol_colegiado, responsabilidades, activo)
+             VALUES (:pid, :did, :rol, :resp, 1)
+             ON DUPLICATE KEY UPDATE rol_colegiado = VALUES(rol_colegiado), responsabilidades = VALUES(responsabilidades), activo = 1"
+        );
+
+        $stmtUpsert->execute([
+            ':pid'  => $proyectoId,
+            ':did'  => $liderId,
+            ':rol'  => 'lider',
+            ':resp' => trim($liderResp) !== '' ? trim($liderResp) : null,
+        ]);
+
+        foreach ($colaboradores as $col) {
+            $colId = (int)($col['docente_id'] ?? 0);
+            if ($colId <= 0 || $colId === $liderId) {
+                continue;
+            }
+            $resp = trim((string)($col['responsabilidades'] ?? ''));
+            $stmtUpsert->execute([
+                ':pid'  => $proyectoId,
+                ':did'  => $colId,
+                ':rol'  => 'colaborador',
+                ':resp' => $resp !== '' ? $resp : null,
+            ]);
         }
     }
 

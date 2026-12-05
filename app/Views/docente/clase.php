@@ -74,6 +74,36 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
             </form>
         </div>
 
+        <?php
+        $docenteSesionId = (int)($_SESSION['usuario']['id'] ?? 0);
+        $puedeAprobar    = $proyectoActivo === null
+            || ($proyectoActivo['tipo_aprobacion'] ?? 'docente_lider') !== 'docente_lider'
+            || (int)($proyectoActivo['docente_responsable_id'] ?? 0) === $docenteSesionId;
+        ?>
+        <?php if ($proyectoActivo !== null && (!empty($proyectoActivo['metas']) || !empty($proyectoActivo['productos_esperados']) || !$puedeAprobar)): ?>
+            <div class="card" style="padding: 18px 22px; margin-bottom: 20px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
+                    <strong style="font-size: 13.5px; color: var(--text-dark);">Planificación del Proyecto Transversal</strong>
+                    <span class="badge <?= $puedeAprobar ? 'autonomo' : 'resolutivo' ?>">
+                        <?= ($proyectoActivo['tipo_aprobacion'] ?? 'docente_lider') === 'individual_por_docente'
+                            ? 'Aprobación individual por docente'
+                            : 'Aprobación final por Líder: ' . Security::e($proyectoActivo['lider_nombre'] ?? '') ?>
+                    </span>
+                </div>
+                <?php if (!empty($proyectoActivo['metas'])): ?>
+                    <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 6px;"><strong>Metas:</strong> <?= Security::e($proyectoActivo['metas']) ?></p>
+                <?php endif; ?>
+                <?php if (!empty($proyectoActivo['productos_esperados'])): ?>
+                    <p style="font-size: 13px; color: var(--text-muted);"><strong>Productos esperados:</strong> <?= Security::e($proyectoActivo['productos_esperados']) ?></p>
+                <?php endif; ?>
+                <?php if (!$puedeAprobar): ?>
+                    <p style="font-size: 12.5px; color: var(--warning-text); margin-top: 8px; font-weight: 600;">
+                        Tu rol en este proyecto es colaborador: puedes registrar seguimiento en estado "En revisión" o "Con correcciones"; la aprobación final la emite el docente líder.
+                    </p>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+
         <?php if (empty($hitos)): ?>
             <div class="card">
                 <div class="empty-box">El proyecto seleccionado no tiene hitos configurados.</div>
@@ -142,7 +172,7 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
                                         data-nombre="<?= Security::e($al['nombre_completo']) ?>"
                                         data-matricula="<?= Security::e($al['matricula']) ?>"
                                         data-nivel="<?= Security::e($al['nivel_dominio'] ?? 'Resolutivo') ?>"
-                                        data-estado="<?= Security::e($al['estado'] === 'con_correcciones' ? 'con_correcciones' : 'aprobada') ?>"
+                                        data-estado="<?= Security::e(in_array($al['estado'], ['aprobada', 'con_correcciones', 'en_revision'], true) ? $al['estado'] : ($puedeAprobar ? 'aprobada' : 'en_revision')) ?>"
                                         data-tiempo="<?= $al['entregado_a_tiempo'] !== null ? (int)$al['entregado_a_tiempo'] : 1 ?>"
                                         data-retro="<?= Security::e($al['retroalimentacion'] ?? '') ?>">
                                         <td><strong><?= Security::e($al['matricula']) ?></strong></td>
@@ -208,6 +238,22 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
                 <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Proyecto: <?= Security::e($proyectoActivo['nombre']) ?></div>
             </div>
 
+            <?php if (!empty($rubricasActivas)): ?>
+                <div class="form-group">
+                    <label for="evalRubricaSelect">Aplicar Rúbrica Analítica (Opcional)</label>
+                    <select class="form-input" id="evalRubricaSelect" onchange="renderizarCriteriosRubricaModal()">
+                        <option value="">Evaluación directa por nivel socioformativo</option>
+                        <?php foreach ($rubricasActivas as $r): ?>
+                            <option value="<?= (int)$r['id'] ?>"><?= Security::e($r['titulo']) ?> (<?= count($r['criterios']) ?> criterios)</option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div id="evalRubricaBox" style="display: none; padding: 12px; border-radius: 12px; background: var(--bg-body); border: 1px solid var(--border); margin-bottom: 14px;">
+                    <div id="evalRubricaCriterios" style="display: flex; flex-direction: column; gap: 10px;"></div>
+                    <div id="evalRubricaResumen" style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 12.5px; font-weight: 700; color: var(--blue);"></div>
+                </div>
+            <?php endif; ?>
+
             <div class="form-group">
                 <label for="evalNivel">Nivel de Dominio Socioformativo *</label>
                 <select class="form-input" name="nivel_dominio" id="evalNivel" onchange="ajustarEstadoPorNivel()" required>
@@ -222,7 +268,10 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
             <div class="form-group">
                 <label for="evalEstado">Dictamen de Revisión *</label>
                 <select class="form-input" name="estado" id="evalEstado" required>
-                    <option value="aprobada">Aprobada (Acredita el hito y otorga XP)</option>
+                    <?php if ($puedeAprobar): ?>
+                        <option value="aprobada">Aprobada (Acredita el hito y otorga XP)</option>
+                    <?php endif; ?>
+                    <option value="en_revision">En revisión (Seguimiento parcial en aula)</option>
                     <option value="con_correcciones">Con correcciones (Solicita mejoras en aula)</option>
                 </select>
             </div>
@@ -262,6 +311,7 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
 
     function abrirModalEvaluacion(btn) {
         const tr = btn.closest('tr');
+        const rs = document.getElementById('evalRubricaSelect'); if (rs) { rs.value = ''; renderizarCriteriosRubricaModal(); }
         document.getElementById('evalAlumnoId').value = tr.getAttribute('data-alumno-id');
         document.getElementById('evalSubtitulo').textContent =
             `${tr.getAttribute('data-nombre')} (${tr.getAttribute('data-matricula')})`;
@@ -284,5 +334,82 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
         if (nivel === 'Preformal') {
             estado.value = 'con_correcciones';
         }
+    }
+
+    const RUBRICAS_ACT = <?= json_encode($rubricasActivas ?? [], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+
+    function renderizarCriteriosRubricaModal() {
+        const sel = document.getElementById('evalRubricaSelect');
+        const box = document.getElementById('evalRubricaBox');
+        const cont = document.getElementById('evalRubricaCriterios');
+        if (!sel || !box || !cont) return;
+
+        const rid = parseInt(sel.value, 10) || 0;
+        cont.innerHTML = '';
+        if (rid === 0) {
+            box.style.display = 'none';
+            return;
+        }
+
+        const rub = RUBRICAS_ACT.find((r) => Number(r.id) === rid);
+        if (!rub || !rub.criterios.length) {
+            box.style.display = 'none';
+            return;
+        }
+
+        rub.criterios.forEach((c) => {
+            const wrap = document.createElement('div');
+            const lbl  = document.createElement('label');
+            lbl.style.cssText = 'display:block;font-size:12px;font-weight:700;margin-bottom:4px;';
+            lbl.textContent = `${c.nombre} (${c.peso_porcentual}%)`;
+
+            const s = document.createElement('select');
+            s.name = `criterios_niveles[${c.id}]`;
+            s.className = 'form-input rubrica-modal-select';
+            s.dataset.peso = String(c.peso_porcentual);
+            s.style.cssText = 'font-size:12.5px;padding:7px 10px;';
+
+            c.niveles.forEach((nv) => {
+                const opt = document.createElement('option');
+                opt.value = String(nv.id);
+                opt.dataset.pts = String(nv.puntaje_base);
+                opt.textContent = `${nv.nivel_dominio} (${nv.puntaje_base} pts) — ${nv.descriptor}`;
+                if (nv.nivel_dominio === 'Resolutivo') opt.selected = true;
+                s.appendChild(opt);
+            });
+
+            s.addEventListener('change', calcularResultadoRubricaModal);
+            wrap.appendChild(lbl);
+            wrap.appendChild(s);
+            cont.appendChild(wrap);
+        });
+
+        box.style.display = 'block';
+        calcularResultadoRubricaModal();
+    }
+
+    function calcularResultadoRubricaModal() {
+        let suma = 0;
+        let pesos = 0;
+        document.querySelectorAll('.rubrica-modal-select').forEach((s) => {
+            const opt  = s.options[s.selectedIndex];
+            const pts  = parseFloat(opt ? opt.dataset.pts : '0') || 0;
+            const peso = parseFloat(s.dataset.peso || '0') || 0;
+            suma  += (pts * peso) / 100;
+            pesos += peso;
+        });
+        if (pesos <= 0) return;
+
+        const calif = (suma / pesos) * 100;
+        let nivel = 'Preformal';
+        if (calif >= 95) nivel = 'Estrategico';
+        else if (calif >= 85) nivel = 'Autonomo';
+        else if (calif >= 75) nivel = 'Resolutivo';
+        else if (calif >= 60) nivel = 'Receptivo';
+
+        document.getElementById('evalNivel').value = nivel;
+        ajustarEstadoPorNivel();
+        document.getElementById('evalRubricaResumen').textContent =
+            `Calificación ponderada: ${calif.toFixed(1)} / 100 · Nivel resultante: ${nivel}`;
     }
 </script>
