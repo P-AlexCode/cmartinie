@@ -278,7 +278,7 @@ class PdfReport extends \FPDF
     }
 
     /**
-     * Atajo directo para generar un PDF tabular en 1 llamada desde cualquier Presenter.
+     *
      *
      * @param string[] $headers
      * @param array<int, array<int, string|int|float|null>> $rows

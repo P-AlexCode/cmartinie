@@ -57,7 +57,6 @@ use App\Core\Security;
                 <div class="empty-box">Esta clase aún no tiene un proyecto transversal ABP vinculado.</div>
             </div>
         <?php else: ?>
-            <!-- FORMULARIO CREAR EQUIPO -->
             <div class="card" style="margin-bottom: 24px;">
                 <div class="card-header">
                     <div>
@@ -116,7 +115,6 @@ use App\Core\Security;
                 <?php endif; ?>
             </div>
 
-            <!-- LISTADO DE EQUIPOS CONFORMADOS -->
             <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 20px;">
                 <?php if (empty($equipos)): ?>
                     <div class="card" style="grid-column: 1 / -1;">

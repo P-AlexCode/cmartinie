@@ -671,10 +671,6 @@ body.sidebar-is-closed .menu-toggle-top {
     }
 }
 
-/* ==========================================================
-   CHECKBOXES PERSONALIZADOS (GLOBAL)
-   ========================================================== */
-
 input[type="checkbox"]:not(.switch input):not(.chk-label input) {
     -webkit-appearance: none;
     appearance: none;

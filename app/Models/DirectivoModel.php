@@ -51,7 +51,6 @@ class DirectivoModel
         $nuevasVencidos    = 0;
         $resueltasAuto     = 0;
 
-        // 1. Auto-resolver alertas de inactividad si el alumno ya accedio recientemente
         $stmtAutoRes = $this->db->prepare(
             "UPDATE alertas_tempranas a
              INNER JOIN usuarios u ON u.id = a.alumno_id
@@ -64,7 +63,6 @@ class DirectivoModel
         $stmtAutoRes->execute([':umbral' => $umbral]);
         $resueltasAuto = $stmtAutoRes->rowCount();
 
-        // 2. Detectar alumnos activos con inactividad >= umbral_inactividad_dias
         $stmtInact = $this->db->prepare(
             "SELECT u.id, TRIM(CONCAT(u.nombre, ' ', u.apellidos)) AS nombre,
                     pa.matricula, pa.grupo_codigo,
@@ -146,7 +144,6 @@ class DirectivoModel
             }
         }
 
-        // 3. Detectar hitos vencidos con alumnos pendientes de evaluar
         $sqlVenc = "SELECT mg.id AS materia_grupo_id, mg.nombre AS materia_nombre, mg.grupo_codigo,
                            mg.docente_id, pd.notif_recordatorios,
                            pt.id AS proyecto_id, pt.nombre AS proyecto_nombre,

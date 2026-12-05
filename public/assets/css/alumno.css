@@ -1734,10 +1734,6 @@ body.dark-mode .badge.receptivo {
     }
 }
 
-/* ==========================================================
-   MI AGUILA, GUARDARROPA Y EVENTOS DE TEMPORADA
-   ========================================================== */
-
 .season-banner {
     background: var(--bg-panel);
     border: 1px solid var(--border);
@@ -2018,10 +2014,6 @@ body.dark-mode .badge.receptivo {
     }
 }
 
-/* ==========================================================
-   ANIMACIONES DEL PERSONAJE AGUILA (CSS PURO)
-   ========================================================== */
-
 .eagle-stage-visual {
     cursor: pointer;
     user-select: none;
@@ -2078,7 +2070,6 @@ body.dark-mode .badge.receptivo {
     animation: agAuraSpin 16s linear infinite;
 }
 
-/* Reaccion alegre al hacer clic o tocar el aguila */
 .eagle-stage-visual.is-happy .ag-character,
 .eagle-stage-visual.is-happy .ag-egg {
     animation: agHappyJump 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -2263,7 +2254,6 @@ body.dark-mode .badge.receptivo {
     }
 }
 
-/* Quitar capa azul tactil / foco por defecto al tocar el aguila */
 .eagle-stage-visual,
 .eagle-stage-visual *,
 .eagle-dash-visual,
@@ -2289,7 +2279,6 @@ body.dark-mode .badge.receptivo {
     line-height: 1.45;
 }
 
-/* Tarjeta de bienvenida del Aguila en Dashboard */
 .eagle-welcome-card {
     display: flex;
     align-items: center;
@@ -2350,7 +2339,6 @@ body.dark-mode .badge.receptivo {
     flex-wrap: wrap;
 }
 
-/* Trazabilidad de revisiones en Historial */
 .revisions-trace {
     margin-top: 10px;
     border-top: 1px dashed var(--border);

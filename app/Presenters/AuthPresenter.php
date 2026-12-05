@@ -47,7 +47,6 @@ class AuthPresenter
                 'samesite' => 'Lax',
             ]);
         } catch (Throwable) {
-            // No bloquear peticion si falla el auto-login
         }
     }
 

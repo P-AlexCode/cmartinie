@@ -26,7 +26,6 @@ if (!$eclosionado) {
 ?>
 <div class="content-pad">
 
-    <!-- BIENVENIDA CON EL AGUILA ANIMADA -->
     <div class="card eagle-welcome-card">
         <div class="eagle-dash-visual" id="dashEagleStage" tabindex="-1">
             <?= AguilaAvatar::renderSvg($estadoAguila['especie'], (int)$estadoAguila['xp_total'], $estadoAguila['equipo'], 136, true) ?>
@@ -94,7 +93,6 @@ if (!$eclosionado) {
         </div>
     </div>
 
-    <!-- TAREAS Y HITOS MAS URGENTES -->
     <div class="card">
         <div class="card-header">
             <h3>Hitos y Entregas Prioritarias</h3>

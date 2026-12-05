@@ -168,7 +168,6 @@ class DirectivoPresenter
                 $this->model->ejecutarMotorAlertasTempranas($cicloId);
                 $_SESSION['alertas_ultimo_escaneo'] = time();
             } catch (\Throwable) {
-                // Evitar interrumpir la carga del panel
             }
         }
     }

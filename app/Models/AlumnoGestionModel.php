@@ -191,7 +191,6 @@ class AlumnoGestionModel
         $stmtAl->execute([':al' => $alumnoId]);
         $alNombre = (string)($stmtAl->fetchColumn() ?: 'Estudiante');
 
-        // Aviso a Directivo / Coordinacion mediante alerta informativa
         $descAlerta = "{$alNombre} solicitó canjear \"{$ins['beneficio_texto']}\" ({$ins['nombre']}) para {$nombreClase}.";
         $this->db->prepare(
             "INSERT INTO alertas_tempranas (tipo, severidad, alumno_id, materia_grupo_id, titulo, descripcion, url_accion, leida, estado)

@@ -89,7 +89,7 @@ class AguilaAvatar
     }
 
     /**
-     * Renderiza el SVG completo del personaje con animacion opcional y trajes equipados.
+     * 
      *
      * @param array{cabeza?:?array, atuendo?:?array, accesorio?:?array} $equipo
      */
@@ -114,13 +114,11 @@ class AguilaAvatar
         $svg .= '</radialGradient>';
         $svg .= '</defs>';
 
-        // Fondo circular y aura
         $svg .= '<circle cx="120" cy="122" r="102" fill="url(#' . $uid . '_bg)" class="ag-aura-glow"/>';
         if ($etapa['numero'] >= 6) {
             $svg .= '<circle cx="120" cy="122" r="92" fill="none" stroke="' . $paleta['aura'] . '" stroke-width="2" stroke-dasharray="6 6" opacity="0.7" class="ag-aura-ring"/>';
         }
 
-        // Sombra fija en el suelo
         $svg .= '<ellipse cx="120" cy="206" rx="62" ry="11" fill="#0F172A" opacity="0.14" class="ag-shadow"/>';
 
         if (!$etapa['eclosionado']) {
@@ -147,7 +145,6 @@ class AguilaAvatar
             }
             $svg .= '</g>';
         } elseif ($etapa['numero'] === 3) {
-            // Aguilucho recien eclosionado
             $svg .= '<g class="ag-character">';
             if ($atuendo && ($atuendo['forma_svg'] ?? '') === 'capa') {
                 $svg .= self::renderCapaTrasera($atuendo, 3);
@@ -164,7 +161,6 @@ class AguilaAvatar
             }
             $svg .= '</g>';
         } else {
-            // Aguila joven, exploradora y legendaria
             $svg .= '<g class="ag-character">';
             if ($atuendo && ($atuendo['forma_svg'] ?? '') === 'capa') {
                 $svg .= self::renderCapaTrasera($atuendo, $etapa['numero']);
@@ -187,7 +183,7 @@ class AguilaAvatar
     }
 
     /**
-     * Mini vista previa aislada de una prenda para la vitrina / guardarropa.
+     * 
      */
     public static function renderMiniPrenda(array $traje, int $size = 64): string
     {

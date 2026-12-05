@@ -171,7 +171,6 @@ class ExcelReport
         $lastDataRow = max(6, $rNum - 1);
         $autoFilter  = '<autoFilter ref="A6:' . $lastCol . $lastDataRow . '"/>';
 
-        // Merges del banner
         $merges = [];
         if ($tieneLogo) {
             $merges[] = '<mergeCell ref="A1:A4"/>';

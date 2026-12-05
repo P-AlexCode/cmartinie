@@ -53,7 +53,6 @@ use App\Core\Security;
         </form>
     </div>
 
-    <!-- LISTADO DE RUBRICAS ACTIVAS -->
     <div style="display: flex; flex-direction: column; gap: 18px;">
         <?php if (empty($rubricas)): ?>
             <div class="card">

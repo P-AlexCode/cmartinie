@@ -12,7 +12,6 @@ use App\Core\Security;
         </div>
     </div>
 
-    <!-- PESTAÑA 1: EVALUACIONES + TRAZABILIDAD DE REVISIONES -->
     <div id="histPaneEvals">
         <div class="toolbar">
             <div class="search-box" style="max-width: none; flex: 1;">
@@ -136,7 +135,6 @@ use App\Core\Security;
         </div>
     </div>
 
-    <!-- PESTAÑA 2: HISTORIAL DE XP -->
     <div id="histPaneXp" style="display: none;">
         <div class="card">
             <div class="card-header">

@@ -168,7 +168,6 @@ class AuthModel
             return null;
         }
 
-        // Rotar validador para prevenir reutilizacion de cookie robada
         $nuevoValidator = bin2hex(random_bytes(32));
         $this->db->prepare(
             "UPDATE sesiones_recordadas

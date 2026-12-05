@@ -330,7 +330,6 @@ $cicloActualNombre = $configColegio['ciclo_nombre'] ?? 'Sin ciclo activo';
     </div>
 </div>
 
-<!-- MODAL DETALLES -->
 <div class="modal-overlay" id="viewProjectModal">
     <div class="modal-card" style="max-width: 620px;">
         <div class="modal-header">

@@ -336,7 +336,6 @@ class DocenteModel
             'Preformal'   => ['calif' => 50.00,  'xp' => 0,                          'label' => 'Preformal'],
         ];
 
-        // Evaluación por rúbrica analítica (si el docente seleccionó criterios)
         $detallesRubrica = [];
         $califCalculada  = null;
         $criteriosInput  = is_array($d['criterios_niveles'] ?? null) ? $d['criterios_niveles'] : [];
@@ -401,7 +400,6 @@ class DocenteModel
             $estadoFinal = 'aprobada';
         }
 
-        // Regla de aprobación colegiada
         if (
             $hito['tipo_aprobacion'] === 'docente_lider'
             && $estadoFinal === 'aprobada'
@@ -620,7 +618,6 @@ class DocenteModel
                     ]);
                 }
 
-                // Notificar al docente líder si otro docente registró nivel Preformal y tiene activa la preferencia
                 $liderId = (int)$hito['docente_responsable_id'];
                 if ($liderId !== $docenteId) {
                     $stmtPref = $this->db->prepare("SELECT notif_foco_rojo FROM perfiles_docente WHERE usuario_id = :uid LIMIT 1");
@@ -719,17 +716,14 @@ class DocenteModel
 
         $desbloqueadas = [];
 
-        // 1. Puntualidad de Bronce
         if ($aTiempo === 1) {
             $this->intentarOtorgarInsignia($alumnoId, 'puntualidad_bronce', $desbloqueadas);
         }
 
-        // 2. Arranque Estratégico
         if ($ordenHito === 1 && in_array($nivel, ['Autonomo', 'Estrategico'], true) && !$tuvoCorreccion) {
             $this->intentarOtorgarInsignia($alumnoId, 'arranque_estrategico', $desbloqueadas);
         }
 
-        // 3. Racha de Fuego (meta configurable)
         $metaRacha = $this->obtenerMetaInsignia('racha_fuego', 3);
         $stmtRacha = $this->db->prepare("SELECT racha_entregas_tiempo FROM perfiles_alumno WHERE usuario_id = :al LIMIT 1");
         $stmtRacha->execute([':al' => $alumnoId]);
@@ -737,12 +731,10 @@ class DocenteModel
             $this->intentarOtorgarInsignia($alumnoId, 'racha_fuego', $desbloqueadas);
         }
 
-        // 4. Resiliencia Académica
         if ($tuvoCorreccion && in_array($nivel, ['Autonomo', 'Estrategico'], true)) {
             $this->intentarOtorgarInsignia($alumnoId, 'resiliencia_academica', $desbloqueadas);
         }
 
-        // 5. Sabiduría Compartida (meta configurable)
         $metaSabiduria = $this->obtenerMetaInsignia('sabiduria_compartida', 5);
         $stmtDest = $this->db->prepare(
             "SELECT COUNT(*) FROM evaluaciones_hito
@@ -753,7 +745,6 @@ class DocenteModel
             $this->intentarOtorgarInsignia($alumnoId, 'sabiduria_compartida', $desbloqueadas);
         }
 
-        // 6. El Perfeccionista (N Estratégicos seguidos, meta configurable)
         $metaPerf = max(1, $this->obtenerMetaInsignia('perfeccionista', 3));
         $stmtUlt = $this->db->prepare(
             "SELECT nivel_dominio FROM evaluaciones_hito
@@ -767,7 +758,6 @@ class DocenteModel
             $this->intentarOtorgarInsignia($alumnoId, 'perfeccionista', $desbloqueadas);
         }
 
-        // 7. Pionero ABP (100% de hitos del proyecto actual)
         $stmtTotH = $this->db->prepare("SELECT COUNT(*) FROM hitos WHERE proyecto_id = :pid AND activo = 1 AND eliminado_en IS NULL");
         $stmtTotH->execute([':pid' => $proyectoId]);
         $totalHitosProy = (int)$stmtTotH->fetchColumn();
@@ -785,7 +775,6 @@ class DocenteModel
             }
         }
 
-        // 8. Mente Analítica (fases intermedias orden=2 aprobadas sin correcciones previas)
         $metaAnalit = $this->obtenerMetaInsignia('mente_analitica', 2);
         $stmtAnalit = $this->db->prepare(
             "SELECT COUNT(*)
@@ -804,7 +793,6 @@ class DocenteModel
             $this->intentarOtorgarInsignia($alumnoId, 'mente_analitica', $desbloqueadas);
         }
 
-        // 9. Comunicador Experto (cierres de proyecto en nivel Estratégico)
         $metaCom = $this->obtenerMetaInsignia('comunicador_experto', 2);
         $stmtCom = $this->db->prepare(
             "SELECT COUNT(*)
@@ -823,7 +811,6 @@ class DocenteModel
             $this->intentarOtorgarInsignia($alumnoId, 'comunicador_experto', $desbloqueadas);
         }
 
-        // 10. Sinergia Transversal (Hito 1 y 2 aprobados en todas las clases activas del alumno)
         $stmtSin = $this->db->prepare(
             "SELECT COUNT(h.id) AS esperados,
                     COUNT(CASE WHEN eh.estado = 'aprobada' THEN 1 END) AS aprobados
@@ -840,7 +827,6 @@ class DocenteModel
             $this->intentarOtorgarInsignia($alumnoId, 'sinergia_transversal', $desbloqueadas);
         }
 
-        // 11. Proyecto Final Épico (100% de hitos aprobados en todas sus clases activas)
         $stmtTotAct = $this->db->prepare(
             "SELECT COUNT(h.id) AS total_hitos,
                     COUNT(CASE WHEN eh.estado = 'aprobada' THEN 1 END) AS aprobados
@@ -859,7 +845,6 @@ class DocenteModel
             $this->intentarOtorgarInsignia($alumnoId, 'proyecto_final_epico', $desbloqueadas);
         }
 
-        // 12. Leyenda Martinie (se evalúa al final tras sumar XP de insignias previas)
         if ($todoAl100) {
             $metaLeyenda = $this->obtenerMetaInsignia('leyenda_martinie', 1500);
             $stmtXpFin = $this->db->prepare("SELECT xp_total FROM perfiles_alumno WHERE usuario_id = :al LIMIT 1");

@@ -34,7 +34,6 @@ use App\Core\Security;
         </a>
     </div>
 
-    <!-- PESTAÑA 1: CANJES DE BENEFICIOS -->
     <?php if ($tabActivo === 'canjes'): ?>
         <div class="table-card">
             <div class="table-toolbar">
@@ -125,7 +124,6 @@ use App\Core\Security;
             </div>
         </div>
 
-    <!-- PESTAÑA 2: REGLAS DE INSIGNIAS -->
     <?php elseif ($tabActivo === 'insignias'): ?>
         <div class="table-card">
             <div class="table-toolbar">
@@ -193,7 +191,6 @@ use App\Core\Security;
             </div>
         </div>
 
-    <!-- PESTAÑA 3: EVENTOS DE TEMPORADA -->
     <?php elseif ($tabActivo === 'eventos'): ?>
         <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 18px;">
             <?php foreach ($eventos as $ev): ?>
@@ -255,7 +252,6 @@ use App\Core\Security;
             <?php endforeach; ?>
         </div>
 
-    <!-- PESTAÑA 4: NIVELES DE XP -->
     <?php else: ?>
         <div class="table-card">
             <div class="table-toolbar">

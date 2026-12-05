@@ -30,7 +30,6 @@ $ranurasLabels = [
         <div class="flash-banner error" role="alert"><?= Security::e($flashError) ?></div>
     <?php endif; ?>
 
-    <!-- BANNER DE EVENTOS DE TEMPORADA ACTIVOS -->
     <?php foreach ($eventosActivos as $ev): ?>
         <div class="season-banner" style="border-left: 5px solid <?= Security::e($ev['color_hex']) ?>;">
             <div class="season-banner-info">
@@ -64,7 +63,6 @@ $ranurasLabels = [
         </div>
     <?php endforeach; ?>
 
-    <!-- ESCENARIO PRINCIPAL DEL AGUILA + SELECTOR DE ESPECIE -->
     <div class="eagle-stage-grid">
         <div class="card eagle-stage-card">
             <div class="eagle-stage-visual" id="eagleMainStage" tabindex="-1">
@@ -122,7 +120,6 @@ $ranurasLabels = [
             </div>
         </div>
 
-        <!-- SELECTOR DE VARIANTES DE AGUILA -->
         <div class="card">
             <div class="card-header">
                 <h3>Elige tu Águila</h3>
@@ -150,7 +147,6 @@ $ranurasLabels = [
         </div>
     </div>
 
-    <!-- ELECCION UNICA DE TRAJES POR INSIGNIA -->
     <?php if (!empty($pendientesElegir)): ?>
         <div class="card" style="border-color: var(--blue);">
             <div class="card-header">
@@ -203,7 +199,6 @@ $ranurasLabels = [
         </div>
     <?php endif; ?>
 
-    <!-- GUARDARROPA DEL ESTUDIANTE -->
     <div class="card">
         <div class="card-header">
             <div>
@@ -263,7 +258,6 @@ $ranurasLabels = [
         <?php endif; ?>
     </div>
 
-    <!-- CALENDARIO DE EVENTOS ESPECIALES -->
     <div class="card">
         <div class="card-header">
             <div>
@@ -307,7 +301,6 @@ $ranurasLabels = [
     </div>
 </div>
 
-<!-- MODAL PERSONALIZADO PARA CONFIRMAR ELECCION DE TRAJE -->
 <div class="modal-overlay" id="confirmTrajeModal">
     <form class="modal-card" action="/alumno/personaje/elegir-traje" method="POST" style="max-width: 440px; text-align: center;">
         <input type="hidden" name="csrf_token" value="<?= Security::e($csrf_token) ?>">

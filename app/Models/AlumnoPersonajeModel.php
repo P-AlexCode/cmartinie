@@ -438,7 +438,7 @@ class AlumnoPersonajeModel
              WHERE usuario_id = :al AND DATE(creado_en) BETWEEN :ini AND :fin"
         );
         $stmtDias->execute([':al' => $alumnoId, ':ini' => $fechaIni, ':fin' => $fechaFin]);
-        $diasActivos = max(1, (int)$stmtDias->fetchColumn()); // la sesion actual cuenta como dia activo
+        $diasActivos = max(1, (int)$stmtDias->fetchColumn()); 
 
         $meta = max(1, $metaDias);
         return [
