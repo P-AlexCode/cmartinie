@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace App\Presenters;
 
 use App\Core\Security;
+use App\Core\ExcelReport;
+use App\Core\PdfReport;
 use App\Core\View;
 use App\Models\DirectivoModel;
 use App\Models\DirectivoProyectosModel;

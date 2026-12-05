@@ -346,6 +346,25 @@ class DirectivoUsuariosModel
                 }
             }
 
+            if (!empty($d['nueva_password'])) {
+                $this->db->prepare(
+                    "UPDATE usuarios u
+                     INNER JOIN roles r ON r.id = u.rol_id
+                     SET u.password_hash = :hash, u.debe_cambiar_password = 1
+                     WHERE u.id = :id
+                       AND r.clave IN ('alumno', 'docente', 'tutor')
+                       AND u.eliminado_en IS NULL"
+                )->execute([
+                    ':hash' => Security::hashPassword((string)$d['nueva_password']),
+                    ':id'   => $usuarioId,
+                ]);
+
+                $this->db->prepare("UPDATE sesiones_recordadas SET activo = 0 WHERE usuario_id = :id")
+                         ->execute([':id' => $usuarioId]);
+
+                $this->registrarBitacora($actorId, 'restablecer_password_' . $rolTipo, 'usuarios', $usuarioId, $ip);
+            }
+
             $this->registrarBitacora($actorId, 'editar_' . $rolTipo, 'usuarios', $usuarioId, $ip);
             $this->db->commit();
         } catch (Throwable $e) {

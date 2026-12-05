@@ -317,7 +317,12 @@ document.addEventListener('DOMContentLoaded', () => {
         table.classList.add('mobile-cards');
         sincronizarEtiquetasTabla(table);
 
-        const wrapper = table.parentElement && table.parentElement.style.overflowX ? table.parentElement : table;
+        const parent = table.parentElement;
+        const esWrapperSoloScroll = parent
+            && parent.style.overflowX
+            && !parent.classList.contains('report-pane')
+            && !parent.classList.contains('settings-pane');
+        const wrapper = esWrapperSoloScroll ? parent : table;
         crearPaginador({
             container: table,
             getItems: () => Array.from(table.querySelectorAll('tbody tr')),

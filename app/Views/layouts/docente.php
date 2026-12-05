@@ -32,7 +32,6 @@ $totalNoLeidas    = (int)($totalNotifsNoLeidas ?? 0);
 $csrfToken        = $csrf_token ?? Security::csrfToken();
 $clasesAbierto    = $paginaActiva === 'clase';
 ?>
-<?= \App\Core\Theme::renderCssVars($configColegio) ?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -42,6 +41,7 @@ $clasesAbierto    = $paginaActiva === 'clase';
     <link rel="stylesheet" href="<?= Security::e(Theme::asset('/assets/css/app.css')) ?>">
     <link rel="stylesheet" href="<?= Security::e(Theme::asset('/assets/css/docente.css')) ?>">
     <?= Theme::renderCssVars($configColegio) ?>
+    <?= Theme::renderFavicon($configColegio) ?>
 </head>
 <body>
     <script>if (localStorage.getItem('martinie_theme') === 'dark') document.body.classList.add('dark-mode');</script>
@@ -221,6 +221,6 @@ $clasesAbierto    = $paginaActiva === 'clase';
         <?= $contenido ?>
     </main>
 
-    <script src="/assets/js/app.js"></script>
+    <script src="<?= Security::e(Theme::asset('/assets/js/app.js')) ?>"></script>
 </body>
 </html>

@@ -45,8 +45,6 @@ use App\Presenters\DirectivoConfiguracionPresenter;
 use App\Presenters\DocenteGestionPresenter;
 use App\Presenters\AlumnoGestionPresenter;
 use App\Presenters\TutorGestionPresenter;
-use App\Core\ExcelReport;
-use App\Core\PdfReport;
 
 Security::sendHeaders();
 Security::initSession();
@@ -165,6 +163,9 @@ $router->get('/tutor/configuracion', [TutorGestionPresenter::class, 'configuraci
 $router->post('/tutor/configuracion/perfil', [TutorGestionPresenter::class, 'guardarPerfil'], ['tutor']);
 $router->post('/tutor/configuracion/password', [TutorGestionPresenter::class, 'guardarPassword'], ['tutor']);
 
-
+$router->get('/recuperar-acceso', [AuthPresenter::class, 'mostrarRecuperar']);
+$router->post('/recuperar-acceso', [AuthPresenter::class, 'enviarRecuperacion']);
+$router->get('/restablecer-password', [AuthPresenter::class, 'mostrarRestablecer']);
+$router->post('/restablecer-password', [AuthPresenter::class, 'procesarRestablecer']);
 
 $router->dispatch();

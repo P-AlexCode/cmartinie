@@ -4,7 +4,9 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Core\Database;
+use App\Core\Security;
 use PDO;
+use Throwable;
 
 class AuthModel
 {
@@ -30,7 +32,16 @@ class AuthModel
                       AND pa.matricula = :id
                       AND u.eliminado_en IS NULL
                     LIMIT 1";
-        } elseif ($rolTab === 'docente') {
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute([':id' => $idLimpio]);
+            return $stmt->fetch() ?: null;
+        }
+
+        if ($rolTab === 'docente') {
+            $soloDigitos = preg_match('/^\d+$/', $idLimpio) === 1;
+            $conPrefijo  = $soloDigitos ? ('EMP-' . $idLimpio) : $idLimpio;
+            $sinGuion    = strtoupper(str_replace(['-', ' '], '', $idLimpio));
+
             $sql = "SELECT u.id, u.nombre, u.apellidos, u.correo, u.password_hash, u.foto_url, u.activo,
                            r.clave AS rol_clave, r.nombre AS rol_nombre,
                            pd.clave_empleado AS identificador_visible, pd.titulo_academico
@@ -38,20 +49,45 @@ class AuthModel
                     INNER JOIN roles r ON r.id = u.rol_id
                     INNER JOIN perfiles_docente pd ON pd.usuario_id = u.id
                     WHERE r.clave = 'docente'
-                      AND UPPER(pd.clave_empleado) = UPPER(:id)
+                      AND (
+                          UPPER(pd.clave_empleado) = UPPER(:id_exacto)
+                          OR UPPER(pd.clave_empleado) = UPPER(:id_prefijo)
+                          OR REPLACE(UPPER(pd.clave_empleado), '-', '') = :id_compacto
+                      )
                       AND u.eliminado_en IS NULL
                     LIMIT 1";
-        } elseif ($rolTab === 'directivo') {
-            $sql = "SELECT u.id, u.nombre, u.apellidos, u.correo, u.password_hash, u.foto_url, u.activo,
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute([
+                ':id_exacto'   => $idLimpio,
+                ':id_prefijo'  => $conPrefijo,
+                ':id_compacto' => $sinGuion,
+            ]);
+            return $stmt->fetch() ?: null;
+        }
+
+        if ($rolTab === 'directivo') {
+            $sql = "SELECT u.id, u.nombre, u.apellidos, u.correo, u.username, u.password_hash, u.foto_url, u.activo,
                            r.clave AS rol_clave, r.nombre AS rol_nombre,
-                           u.correo AS identificador_visible
+                           COALESCE(NULLIF(u.username, ''), u.correo) AS identificador_visible
                     FROM usuarios u
                     INNER JOIN roles r ON r.id = u.rol_id
                     WHERE r.clave IN ('directivo', 'coordinacion_academica')
-                      AND LOWER(u.correo) = LOWER(:id)
+                      AND (LOWER(u.correo) = LOWER(:id_correo) OR LOWER(u.username) = LOWER(:id_user))
                       AND u.eliminado_en IS NULL
                     LIMIT 1";
-        } elseif ($rolTab === 'tutor') {
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute([
+                ':id_correo' => $idLimpio,
+                ':id_user'   => $idLimpio,
+            ]);
+            return $stmt->fetch() ?: null;
+        }
+
+        if ($rolTab === 'tutor') {
+            $soloDigitos = preg_match('/^\d+$/', $idLimpio) === 1;
+            $conPrefijo  = $soloDigitos ? ('FAM-' . $idLimpio) : $idLimpio;
+            $sinGuion    = strtoupper(str_replace(['-', ' '], '', $idLimpio));
+
             $sql = "SELECT DISTINCT u.id, u.nombre, u.apellidos, u.correo, u.password_hash, u.foto_url, u.activo,
                            r.clave AS rol_clave, r.nombre AS rol_nombre,
                            pt.folio_familiar AS identificador_visible
@@ -61,23 +97,142 @@ class AuthModel
                     LEFT JOIN tutor_alumno ta ON ta.tutor_id = u.id AND ta.activo = 1
                     LEFT JOIN perfiles_alumno pa ON pa.usuario_id = ta.alumno_id
                     WHERE r.clave = 'tutor'
-                      AND (UPPER(pt.folio_familiar) = UPPER(:id_folio) OR UPPER(pa.curp) = UPPER(:id_curp))
+                      AND (
+                          UPPER(pt.folio_familiar) = UPPER(:id_folio)
+                          OR UPPER(pt.folio_familiar) = UPPER(:id_prefijo)
+                          OR REPLACE(UPPER(pt.folio_familiar), '-', '') = :id_compacto
+                          OR UPPER(pa.curp) = UPPER(:id_curp)
+                      )
                       AND u.eliminado_en IS NULL
                     LIMIT 1";
-
             $stmt = $this->db->prepare($sql);
             $stmt->execute([
-                ':id_folio' => $idLimpio,
-                ':id_curp'  => $idLimpio,
+                ':id_folio'    => $idLimpio,
+                ':id_prefijo'  => $conPrefijo,
+                ':id_compacto' => $sinGuion,
+                ':id_curp'     => $idLimpio,
             ]);
             return $stmt->fetch() ?: null;
-        } else {
+        }
+
+        return null;
+    }
+
+    public function buscarDirectivoParaRecuperacion(string $identificador): ?array
+    {
+        $idLimpio = trim($identificador);
+        $sql = "SELECT u.id, u.nombre, u.apellidos, u.correo, u.username
+                FROM usuarios u
+                INNER JOIN roles r ON r.id = u.rol_id
+                WHERE r.clave = 'directivo'
+                  AND u.activo = 1
+                  AND u.eliminado_en IS NULL
+                  AND (LOWER(u.correo) = LOWER(:cor) OR LOWER(u.username) = LOWER(:usr))
+                LIMIT 1";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([
+            ':cor' => $idLimpio,
+            ':usr' => $idLimpio,
+        ]);
+        return $stmt->fetch() ?: null;
+    }
+
+    public function excedioLimiteRecuperacion(int $usuarioId, string $ip): bool
+    {
+        $stmt = $this->db->prepare(
+            "SELECT COUNT(*) FROM password_resets
+             WHERE (usuario_id = :uid OR ip_address = :ip)
+               AND creado_en >= (NOW() - INTERVAL 30 MINUTE)"
+        );
+        $stmt->execute([':uid' => $usuarioId, ':ip' => $ip]);
+        return (int)$stmt->fetchColumn() >= 3;
+    }
+
+    public function crearTokenRecuperacion(int $usuarioId, string $ip): string
+    {
+        $tokenPlano = bin2hex(random_bytes(32));
+        $tokenHash  = hash('sha256', $tokenPlano);
+
+        $this->db->prepare(
+            "UPDATE password_resets SET usado = 1 WHERE usuario_id = :uid AND usado = 0"
+        )->execute([':uid' => $usuarioId]);
+
+        $this->db->prepare(
+            "INSERT INTO password_resets (usuario_id, token_hash, expira_en, usado, ip_address)
+             VALUES (:uid, :hash, DATE_ADD(NOW(), INTERVAL 30 MINUTE), 0, :ip)"
+        )->execute([
+            ':uid'  => $usuarioId,
+            ':hash' => $tokenHash,
+            ':ip'   => $ip,
+        ]);
+
+        return $tokenPlano;
+    }
+
+    public function validarTokenRecuperacion(string $tokenPlano): ?array
+    {
+        $tokenLimpio = trim($tokenPlano);
+        if (!preg_match('/^[a-f0-9]{64}$/i', $tokenLimpio)) {
             return null;
         }
 
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute([':id' => $idLimpio]);
+        $tokenHash = hash('sha256', strtolower($tokenLimpio));
+        $stmt = $this->db->prepare(
+            "SELECT pr.id AS reset_id, pr.usuario_id, u.nombre, u.apellidos, u.correo
+             FROM password_resets pr
+             INNER JOIN usuarios u ON u.id = pr.usuario_id
+             INNER JOIN roles r ON r.id = u.rol_id
+             WHERE pr.token_hash = :hash
+               AND pr.usado = 0
+               AND pr.expira_en >= NOW()
+               AND r.clave = 'directivo'
+               AND u.activo = 1
+               AND u.eliminado_en IS NULL
+             LIMIT 1"
+        );
+        $stmt->execute([':hash' => $tokenHash]);
         return $stmt->fetch() ?: null;
+    }
+
+    public function completarRestablecimiento(int $resetId, int $usuarioId, string $nuevaPassword, string $ip): void
+    {
+        try {
+            $this->db->beginTransaction();
+
+            $this->db->prepare(
+                "UPDATE usuarios
+                 SET password_hash = :hash, debe_cambiar_password = 0
+                 WHERE id = :uid"
+            )->execute([
+                ':hash' => Security::hashPassword($nuevaPassword),
+                ':uid'  => $usuarioId,
+            ]);
+
+            $this->db->prepare(
+                "UPDATE password_resets SET usado = 1 WHERE id = :rid OR usuario_id = :uid"
+            )->execute([
+                ':rid' => $resetId,
+                ':uid' => $usuarioId,
+            ]);
+
+            $this->revocarTokensUsuario($usuarioId);
+
+            $this->db->prepare(
+                "INSERT INTO bitacora_actividad (usuario_id, evento, entidad, entidad_id, ip_address)
+                 VALUES (:uid, 'recuperacion_password_directivo', 'usuarios', :eid, :ip)"
+            )->execute([
+                ':uid' => $usuarioId,
+                ':eid' => $usuarioId,
+                ':ip'  => $ip,
+            ]);
+
+            $this->db->commit();
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
     }
 
     public function estaBloqueado(string $identificador, string $ip): bool

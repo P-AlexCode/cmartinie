@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace App\Presenters;
 
 use App\Core\Security;
+use App\Core\ExcelReport;
+use App\Core\PdfReport;
 use App\Core\View;
 use App\Models\DirectivoModel;
 use App\Models\DirectivoUsuariosModel;
@@ -174,6 +176,11 @@ class DirectivoUsuariosPresenter
         $nombre    = trim((string)($_POST['nombre_completo'] ?? ''));
         $correo    = mb_strtolower(trim((string)($_POST['correo'] ?? '')));
 
+        $nuevaPassword = trim((string)($_POST['nueva_password'] ?? ''));
+        if ($nuevaPassword !== '' && strlen($nuevaPassword) < 6) {
+            $this->redirigirConMensaje($tipo, null, 'La nueva contraseña temporal debe tener al menos 6 caracteres (o déjala vacía para no cambiarla).');
+        }
+
         if ($usuarioId <= 0 || $nombre === '' || !filter_var($correo, FILTER_VALIDATE_EMAIL)) {
             $this->redirigirConMensaje($tipo, null, 'Verifica el nombre y correo electrónico del usuario.');
         }
@@ -185,6 +192,7 @@ class DirectivoUsuariosPresenter
             $payload = [
                 'nombre_completo' => $nombre,
                 'correo'          => $correo,
+                'nueva_password' => $nuevaPassword,
             ];
 
             if ($tipo === 'alumno') {
@@ -217,7 +225,10 @@ class DirectivoUsuariosPresenter
             }
 
             $this->usuariosModel->editarUsuario($usuarioId, $tipo, $payload, $actorId, $ip);
-            $this->redirigirConMensaje($tipo, 'Información del usuario actualizada correctamente.');
+            $msgExito = $nuevaPassword !== ''
+            ? 'Información y contraseña temporal del usuario actualizadas correctamente.'
+            : 'Información del usuario actualizada correctamente.';
+            $this->redirigirConMensaje($tipo, $msgExito);
         } catch (PDOException $e) {
             if ((int)($e->errorInfo[1] ?? 0) === 1062) {
                 $this->redirigirConMensaje($tipo, null, 'El correo o CURP ingresado ya pertenece a otro usuario.');

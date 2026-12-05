@@ -30,7 +30,6 @@ $alertasTopbar = $alertasTopbar ?? [];
 $totalNoLeidas = (int)($totalAlertasNoLeidas ?? 0);
 $csrfToken = $csrf_token ?? Security::csrfToken();
 ?>
-<?= \App\Core\Theme::renderCssVars($configColegio) ?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -40,6 +39,7 @@ $csrfToken = $csrf_token ?? Security::csrfToken();
     <link rel="stylesheet" href="<?= Security::e(Theme::asset('/assets/css/app.css')) ?>">
     <link rel="stylesheet" href="<?= Security::e(Theme::asset('/assets/css/directivo.css')) ?>">
     <?= Theme::renderCssVars($configColegio) ?>
+    <?= Theme::renderFavicon($configColegio) ?>
 </head>
 <body>
     <script>if (localStorage.getItem('martinie_theme') === 'dark') document.body.classList.add('dark-mode');</script>
@@ -208,6 +208,6 @@ $csrfToken = $csrf_token ?? Security::csrfToken();
         <?= $contenido ?>
     </main>
 
-    <script src="/assets/js/app.js"></script>
+    <script src="<?= Security::e(Theme::asset('/assets/js/app.js')) ?>"></script>
 </body>
 </html>

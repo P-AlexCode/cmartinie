@@ -15,6 +15,7 @@ $bgLogin       = !empty($configColegio['login_bg_url']) ? $configColegio['login_
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Iniciar Sesión - <?= Security::e($nombreColegio) ?></title>
+    <?= Theme::renderFavicon($configColegio) ?>
     <link rel="stylesheet" href="<?= Security::e(Theme::asset('/assets/css/login.css')) ?>">
     <?= Theme::renderCssVars($configColegio) ?>
 </head>
@@ -50,6 +51,10 @@ $bgLogin       = !empty($configColegio['login_bg_url']) ? $configColegio['login_
                 <button type="button" class="role-btn <?= $rolActivo === 'directivo' ? 'active' : '' ?>" onclick="changeRole('directivo', this)">Directivo</button>
                 <button type="button" class="role-btn <?= $rolActivo === 'tutor' ? 'active' : '' ?>" onclick="changeRole('tutor', this)">Tutor</button>
             </div>
+
+            <?php if (!empty($exito)): ?>
+                <div class="auth-success" role="status"><?= Security::e($exito) ?></div>
+            <?php endif; ?>
 
             <?php if (!empty($error)): ?>
                 <div class="auth-error" role="alert"><?= Security::e($error) ?></div>
@@ -92,7 +97,11 @@ $bgLogin       = !empty($configColegio['login_bg_url']) ? $configColegio['login_
                         <label class="checkbox-container">
                             <input type="checkbox" name="recordar" value="1"> Recordar mis credenciales
                         </label>
-                        <a href="#" class="forgot-link" onclick="alert('Por favor acude a Coordinación Académica para restablecer tu acceso.'); return false;">¿Problemas para acceder?</a>
+                        <a href="#" class="forgot-link" id="forgot-link" onclick="manejarAyudaAcceso(event)">¿Problemas para acceder?</a>
+                    </div>
+
+                    <div class="help-notice" id="helpNoticeBox" style="display: none;">
+                        <p id="helpNoticeText"></p>
                     </div>
 
                     <button type="submit" class="btn-submit">Ingresar a la Plataforma</button>
@@ -109,9 +118,13 @@ $bgLogin       = !empty($configColegio['login_bg_url']) ? $configColegio['login_
         let currentRole = <?= json_encode($rolActivo, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
         function aplicarConfigRol(role, limpiarValor) {
-            const label = document.getElementById('label-identificador');
-            const input = document.getElementById('input-identificador');
+            const label      = document.getElementById('label-identificador');
+            const input      = document.getElementById('input-identificador');
+            const forgotLink = document.getElementById('forgot-link');
+            const helpBox    = document.getElementById('helpNoticeBox');
+
             document.getElementById('input-rol').value = role;
+            helpBox.style.display = 'none';
 
             if (limpiarValor) {
                 input.value = '';
@@ -120,25 +133,45 @@ $bgLogin       = !empty($configColegio['login_bg_url']) ? $configColegio['login_
             switch (role) {
                 case 'alumno':
                     label.innerText = 'Matrícula Estudiantil';
-                    input.placeholder = 'Ingrese su matrícula (Ej. 22750121)';
+                    input.placeholder = 'Ej. 22750121';
                     input.type = 'text';
+                    forgotLink.textContent = '¿Problemas para acceder?';
+                    forgotLink.href = '#';
                     break;
                 case 'docente':
-                    label.innerText = 'Clave de Empleado (Docente)';
-                    input.placeholder = 'Ingrese su clave (Ej. EMP-1042)';
+                    label.innerText = 'Número o Clave de Empleado';
+                    input.placeholder = 'Ej. 1042 o EMP-1042';
                     input.type = 'text';
+                    forgotLink.textContent = '¿Problemas para acceder?';
+                    forgotLink.href = '#';
                     break;
                 case 'directivo':
-                    label.innerText = 'Correo Electrónico';
-                    input.placeholder = 'direccion@gmail.com';
-                    input.type = 'email';
+                    label.innerText = 'Usuario o Correo Electrónico';
+                    input.placeholder = 'Ej. direccion o direccion@gmail.com';
+                    input.type = 'text';
+                    forgotLink.textContent = 'Recuperar acceso (Directivo)';
+                    forgotLink.href = '/recuperar-acceso';
                     break;
                 case 'tutor':
-                    label.innerText = 'Folio Familiar / CURP del Alumno';
-                    input.placeholder = 'Ingrese Folio (Ej. FAM-8492) o CURP';
+                    label.innerText = 'Número de Folio Familiar o CURP';
+                    input.placeholder = 'Ej. 8492, FAM-8492 o CURP del alumno';
                     input.type = 'text';
+                    forgotLink.textContent = '¿Problemas para acceder?';
+                    forgotLink.href = '#';
                     break;
             }
+        }
+
+        function manejarAyudaAcceso(e) {
+            if (currentRole === 'directivo') {
+                return true; 
+            }
+            e.preventDefault();
+            const box  = document.getElementById('helpNoticeBox');
+            const text = document.getElementById('helpNoticeText');
+            text.textContent = 'Si olvidaste tu contraseña, acude a Coordinación Académica o Dirección para que te asignen una nueva contraseña temporal desde el panel de usuarios.';
+            box.style.display = box.style.display === 'none' ? 'block' : 'none';
+            return false;
         }
 
         function changeRole(role, btnElement) {

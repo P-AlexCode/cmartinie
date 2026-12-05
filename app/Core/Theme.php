@@ -65,6 +65,26 @@ class Theme
         return $limpia . '?v=' . $version;
     }
 
+    public static function renderFavicon(?array $config = null): string
+    {
+        $cfg      = $config ?? self::obtenerConfig();
+        $logoUrl  = !empty($cfg['logo_url']) ? (string)$cfg['logo_url'] : '/assets/img/Logo_martinie.png';
+        $ext      = strtolower(pathinfo((string)(parse_url($logoUrl, PHP_URL_PATH) ?: ''), PATHINFO_EXTENSION));
+        $mimeType = match ($ext) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'webp'        => 'image/webp',
+            'svg'         => 'image/svg+xml',
+            'ico'         => 'image/x-icon',
+            default       => 'image/png',
+        };
+
+        $href = Security::e(self::asset($logoUrl));
+
+        return '<link rel="icon" type="' . $mimeType . '" href="' . $href . '">' . "\n"
+             . '    <link rel="shortcut icon" type="' . $mimeType . '" href="' . $href . '">' . "\n"
+             . '    <link rel="apple-touch-icon" href="' . $href . '">';
+    }
+
     public static function sanitizarHex(?string $hex, string $fallback): string
     {
         $limpio = strtoupper(trim((string)$hex));

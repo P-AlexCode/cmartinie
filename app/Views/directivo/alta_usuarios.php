@@ -398,7 +398,7 @@ foreach ($alumnos as $al) {
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="16" y2="17"></line></svg>
                     Excel
                 </a>
-                <a href="/directivo/usuarios/-pdf?tipo=<?= Security::e($tipoActivo) ?>" id="btnExportPdf" class="btn-export pdf" title="Imprimir o descargar PDF">
+                <a href="/directivo/usuarios/exportar-pdf?tipo=<?= Security::e($tipoActivo) ?>" id="btnExportPdf" class="btn-export pdf" target="_blank" title="Imprimir o descargar PDF">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="16" y2="17"></line></svg>
                     PDF
                 </a>
@@ -731,6 +731,14 @@ foreach ($alumnos as $al) {
                 <div class="linked-students-box" id="modalTutorHijosBox"></div>
                 <div id="modalTutorHijosHidden"></div>
             </div>
+            <div class="form-group" style="margin-top: 8px; padding-top: 14px; border-top: 1px dashed var(--border);">
+                <label for="editUserPassword">Restablecer Contraseña Temporal (Opcional)</label>
+                <div class="input-with-btn">
+                    <input type="text" class="form-input" name="nueva_password" id="editUserPassword" minlength="6" placeholder="Dejar vacío para conservar la contraseña actual">
+                    <button type="button" class="btn-gen" onclick="generarPasswordTemporalEdit()">Generar</button>
+                </div>
+                <span class="input-hint">Si escribes o generas una contraseña, reemplazará la anterior y cerrará sesiones recordadas del usuario.</span>
+            </div>
         </div>
         <div class="modal-footer">
             <button type="button" class="btn-secondary" onclick="cerrarModalEditar()">Cancelar</button>
@@ -982,6 +990,7 @@ foreach ($alumnos as $al) {
         document.getElementById('editUserId').value      = tr.getAttribute('data-id');
         document.getElementById('editUserName').value    = tr.querySelector('.col-name').innerText.trim();
         document.getElementById('editUserCorreo').value  = tr.getAttribute('data-correo');
+        document.getElementById('editUserPassword').value = '';
 
         const carreraContainer  = document.getElementById('editCarreraContainer');
         const alumnoFields      = document.getElementById('editAlumnoFields');
@@ -1025,6 +1034,11 @@ foreach ($alumnos as $al) {
         }
 
         document.getElementById('editUserModal').classList.add('active');
+    }
+
+    function generarPasswordTemporalEdit() {
+        const num = Math.floor(1000 + Math.random() * 9000);
+        document.getElementById('editUserPassword').value = 'Martinie' + num + '*';
     }
 
     function cerrarModalEditar() {
