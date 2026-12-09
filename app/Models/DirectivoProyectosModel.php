@@ -41,6 +41,32 @@ class DirectivoProyectosModel
         )->fetchAll();
     }
 
+    public function obtenerMateriasActivas(?int $cicloId): array
+    {
+        $sql = "SELECT mg.id, mg.clave, mg.nombre, mg.semestre, mg.grupo_codigo,
+                       mg.carrera_id, mg.docente_id,
+                       c.nombre AS carrera_nombre,
+                       TRIM(CONCAT(pd.titulo_academico, ' ', u.nombre, ' ', u.apellidos)) AS docente_nombre
+                FROM materias_grupos mg
+                INNER JOIN carreras c ON c.id = mg.carrera_id
+                INNER JOIN usuarios u ON u.id = mg.docente_id
+                INNER JOIN perfiles_docente pd ON pd.usuario_id = mg.docente_id
+                WHERE mg.activo = 1
+                  AND mg.eliminado_en IS NULL";
+        $params = [];
+
+        if ($cicloId !== null) {
+            $sql .= " AND mg.ciclo_id = :cid";
+            $params[':cid'] = $cicloId;
+        }
+
+        $sql .= " ORDER BY mg.semestre ASC, mg.grupo_codigo ASC, mg.nombre ASC";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
     public function obtenerProyectos(?int $cicloId): array
     {
         $sql = "SELECT pt.id, pt.ciclo_id, pt.nombre, pt.descripcion, pt.metas,
@@ -70,7 +96,7 @@ class DirectivoProyectosModel
             return [];
         }
 
-        $ids = array_map(fn($p) => (int)$p['id'], $proyectos);
+        $ids          = array_map(fn($p) => (int)$p['id'], $proyectos);
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
 
         $stmtCar = $this->db->prepare(
@@ -91,8 +117,38 @@ class DirectivoProyectosModel
             ];
         }
 
+        $stmtMat = $this->db->prepare(
+            "SELECT DISTINCT rel.proyecto_id, mg.id AS materia_id, mg.nombre, mg.grupo_codigo, mg.semestre,
+                    TRIM(CONCAT(pd.titulo_academico, ' ', u.nombre, ' ', u.apellidos)) AS docente_nombre
+             FROM (
+                 SELECT proyecto_id, materia_grupo_id FROM clase_proyectos
+                 UNION
+                 SELECT proyecto_actual_id AS proyecto_id, id AS materia_grupo_id
+                 FROM materias_grupos
+                 WHERE proyecto_actual_id IS NOT NULL
+             ) rel
+             INNER JOIN materias_grupos mg ON mg.id = rel.materia_grupo_id AND mg.activo = 1 AND mg.eliminado_en IS NULL
+             INNER JOIN usuarios u ON u.id = mg.docente_id
+             INNER JOIN perfiles_docente pd ON pd.usuario_id = mg.docente_id
+             WHERE rel.proyecto_id IN ({$placeholders})
+             ORDER BY mg.grupo_codigo ASC, mg.nombre ASC"
+        );
+        $stmtMat->execute($ids);
+        $materiasPorProy = [];
+        foreach ($stmtMat->fetchAll() as $row) {
+            $pid = (int)$row['proyecto_id'];
+            $materiasPorProy[$pid][] = [
+                'id'             => (int)$row['materia_id'],
+                'nombre'         => $row['nombre'],
+                'grupo_codigo'   => $row['grupo_codigo'],
+                'semestre'       => (int)$row['semestre'],
+                'docente_nombre' => $row['docente_nombre'],
+                'label'          => $row['nombre'] . ' (Gpo ' . $row['grupo_codigo'] . ')',
+            ];
+        }
+
         $stmtHit = $this->db->prepare(
-            "SELECT id, proyecto_id, orden, nombre, descripcion, fecha_limite, xp_base
+            "SELECT id, proyecto_id, orden, nombre, descripcion, fecha_limite, xp_base, peso_porcentual
              FROM hitos
              WHERE proyecto_id IN ({$placeholders})
                AND activo = 1
@@ -100,16 +156,48 @@ class DirectivoProyectosModel
              ORDER BY orden ASC, id ASC"
         );
         $stmtHit->execute($ids);
+        $hitosRows = $stmtHit->fetchAll();
+
+        $hitoMateriasMap = [];
+        if (!empty($hitosRows)) {
+            $hitoIds = array_map(fn($h) => (int)$h['id'], $hitosRows);
+            $phHitos = implode(',', array_fill(0, count($hitoIds), '?'));
+            $stmtHm  = $this->db->prepare(
+                "SELECT hm.hito_id, mg.id AS materia_id, mg.nombre, mg.grupo_codigo
+                 FROM hito_materias hm
+                 INNER JOIN materias_grupos mg ON mg.id = hm.materia_grupo_id AND mg.activo = 1 AND mg.eliminado_en IS NULL
+                 WHERE hm.hito_id IN ({$phHitos})
+                 ORDER BY mg.grupo_codigo ASC, mg.nombre ASC"
+            );
+            $stmtHm->execute($hitoIds);
+            foreach ($stmtHm->fetchAll() as $hm) {
+                $hitoMateriasMap[(int)$hm['hito_id']][] = [
+                    'id'    => (int)$hm['materia_id'],
+                    'label' => $hm['nombre'] . ' (' . $hm['grupo_codigo'] . ')',
+                ];
+            }
+        }
+
         $hitosPorProy = [];
-        foreach ($stmtHit->fetchAll() as $row) {
-            $pid = (int)$row['proyecto_id'];
+        foreach ($hitosRows as $row) {
+            $pid     = (int)$row['proyecto_id'];
+            $hid     = (int)$row['id'];
+            $peso    = (float)$row['peso_porcentual'];
+            $matsH   = $hitoMateriasMap[$hid] ?? [];
+            $numMats = count($matsH);
+            $pctCada = $numMats > 0 ? round($peso / $numMats, 2) : $peso;
+
             $hitosPorProy[$pid][] = [
-                'id'          => (int)$row['id'],
-                'orden'       => (int)$row['orden'],
-                'nombre'      => $row['nombre'],
-                'descripcion' => $row['descripcion'] ?? '',
-                'fecha'       => $row['fecha_limite'],
-                'xp_base'     => (int)$row['xp_base'],
+                'id'               => $hid,
+                'orden'            => (int)$row['orden'],
+                'nombre'           => $row['nombre'],
+                'descripcion'      => $row['descripcion'] ?? '',
+                'fecha'            => $row['fecha_limite'],
+                'xp_base'          => (int)$row['xp_base'],
+                'peso_porcentual'  => $peso,
+                'materias_ids'     => array_map(fn($m) => (int)$m['id'], $matsH),
+                'materias_detalle' => $matsH,
+                'pct_por_materia'  => $pctCada,
             ];
         }
 
@@ -125,7 +213,7 @@ class DirectivoProyectosModel
              ORDER BY FIELD(pdoc.rol_colegiado, 'lider', 'colaborador'), u.nombre ASC"
         );
         $stmtCol->execute($ids);
-        $colabsPorProy = [];
+        $colabsPorProy    = [];
         $liderRespPorProy = [];
         foreach ($stmtCol->fetchAll() as $row) {
             $pid = (int)$row['proyecto_id'];
@@ -144,6 +232,7 @@ class DirectivoProyectosModel
         foreach ($proyectos as &$p) {
             $pid = (int)$p['id'];
             $p['carreras']              = $carrerasPorProy[$pid] ?? [];
+            $p['materias']              = $materiasPorProy[$pid] ?? [];
             $p['hitos']                 = $hitosPorProy[$pid] ?? [];
             $p['colaboradores']         = $colabsPorProy[$pid] ?? [];
             $p['lider_responsabilidad'] = $liderRespPorProy[$pid] ?? '';
@@ -162,7 +251,7 @@ class DirectivoProyectosModel
 
         if (preg_match('/\(([^)]+)\)$/', $limpio, $m)) {
             $clave = strtoupper(trim($m[1]));
-            $stmt = $this->db->prepare(
+            $stmt  = $this->db->prepare(
                 "SELECT pd.usuario_id
                  FROM perfiles_docente pd
                  INNER JOIN usuarios u ON u.id = pd.usuario_id
@@ -222,11 +311,14 @@ class DirectivoProyectosModel
             ]);
             $proyectoId = (int)$this->db->lastInsertId();
 
+            $materiasProyecto = $this->sincronizarMateriasProyecto($proyectoId, $d['materias_ids'] ?? []);
+
             $this->sincronizarDocentesColegiados(
                 $proyectoId,
                 (int)$d['docente_id'],
                 (string)($d['lider_responsabilidad'] ?? ''),
-                $d['colaboradores'] ?? []
+                $d['colaboradores'] ?? [],
+                $materiasProyecto
             );
 
             $stmtCar = $this->db->prepare(
@@ -240,8 +332,8 @@ class DirectivoProyectosModel
             }
 
             $stmtHito = $this->db->prepare(
-                "INSERT INTO hitos (proyecto_id, orden, nombre, descripcion, fecha_limite, xp_base, activo)
-                 VALUES (:pid, :orden, :nombre, :desc, :fecha, :xp, 1)"
+                "INSERT INTO hitos (proyecto_id, orden, nombre, descripcion, fecha_limite, xp_base, peso_porcentual, activo)
+                 VALUES (:pid, :orden, :nombre, :desc, :fecha, :xp, :peso, 1)"
             );
             foreach ($d['hitos'] as $idx => $hito) {
                 $stmtHito->execute([
@@ -251,7 +343,10 @@ class DirectivoProyectosModel
                     ':desc'   => $hito['descripcion'] !== '' ? $hito['descripcion'] : null,
                     ':fecha'  => $hito['fecha'],
                     ':xp'     => $hito['xp_base'],
+                    ':peso'   => $hito['peso_porcentual'],
                 ]);
+                $hitoId = (int)$this->db->lastInsertId();
+                $this->sincronizarMateriasHito($hitoId, $hito['materias_ids'] ?? [], $materiasProyecto);
             }
 
             $this->registrarBitacora($actorId, 'alta_proyecto_abp', 'proyectos_transversales', $proyectoId, $ip);
@@ -298,11 +393,14 @@ class DirectivoProyectosModel
                 ':id'         => $proyectoId,
             ]);
 
+            $materiasProyecto = $this->sincronizarMateriasProyecto($proyectoId, $d['materias_ids'] ?? []);
+
             $this->sincronizarDocentesColegiados(
                 $proyectoId,
                 (int)$d['docente_id'],
                 (string)($d['lider_responsabilidad'] ?? ''),
-                $d['colaboradores'] ?? []
+                $d['colaboradores'] ?? [],
+                $materiasProyecto
             );
 
             $this->db->prepare("DELETE FROM proyecto_carreras WHERE proyecto_id = :pid")
@@ -320,14 +418,17 @@ class DirectivoProyectosModel
 
             $stmtUpdHito = $this->db->prepare(
                 "UPDATE hitos
-                 SET orden = :orden, nombre = :nombre, descripcion = :desc, fecha_limite = :fecha, xp_base = :xp
-                 WHERE id = :hid AND proyecto_id = :pid AND eliminado_en IS NULL"
+                 SET orden = :orden, nombre = :nombre, descripcion = :desc,
+                     fecha_limite = :fecha, xp_base = :xp, peso_porcentual = :peso,
+                     activo = 1, eliminado_en = NULL
+                 WHERE id = :hid AND proyecto_id = :pid"
             );
             $stmtInsHito = $this->db->prepare(
-                "INSERT INTO hitos (proyecto_id, orden, nombre, descripcion, fecha_limite, xp_base, activo)
-                 VALUES (:pid, :orden, :nombre, :desc, :fecha, :xp, 1)"
+                "INSERT INTO hitos (proyecto_id, orden, nombre, descripcion, fecha_limite, xp_base, peso_porcentual, activo)
+                 VALUES (:pid, :orden, :nombre, :desc, :fecha, :xp, :peso, 1)"
             );
 
+            $hitosConservados = [];
             foreach ($d['hitos'] as $idx => $hito) {
                 $hitoId = (int)($hito['id'] ?? 0);
                 if ($hitoId > 0) {
@@ -337,6 +438,7 @@ class DirectivoProyectosModel
                         ':desc'   => $hito['descripcion'] !== '' ? $hito['descripcion'] : null,
                         ':fecha'  => $hito['fecha'],
                         ':xp'     => $hito['xp_base'],
+                        ':peso'   => $hito['peso_porcentual'],
                         ':hid'    => $hitoId,
                         ':pid'    => $proyectoId,
                     ]);
@@ -348,8 +450,26 @@ class DirectivoProyectosModel
                         ':desc'   => $hito['descripcion'] !== '' ? $hito['descripcion'] : null,
                         ':fecha'  => $hito['fecha'],
                         ':xp'     => $hito['xp_base'],
+                        ':peso'   => $hito['peso_porcentual'],
                     ]);
+                    $hitoId = (int)$this->db->lastInsertId();
                 }
+
+                $hitosConservados[] = $hitoId;
+                $this->sincronizarMateriasHito($hitoId, $hito['materias_ids'] ?? [], $materiasProyecto);
+            }
+
+            // Baja logica para hitos que fueron retirados en la edicion
+            if (!empty($hitosConservados)) {
+                $phKeep = implode(',', array_fill(0, count($hitosConservados), '?'));
+                $this->db->prepare(
+                    "UPDATE hitos
+                     SET activo = 0, eliminado_en = NOW()
+                     WHERE proyecto_id = ?
+                       AND activo = 1
+                       AND eliminado_en IS NULL
+                       AND id NOT IN ({$phKeep})"
+                )->execute(array_merge([$proyectoId], $hitosConservados));
             }
 
             $this->registrarBitacora($actorId, 'editar_proyecto_abp', 'proyectos_transversales', $proyectoId, $ip);
@@ -432,8 +552,86 @@ class DirectivoProyectosModel
         }
     }
 
-    private function sincronizarDocentesColegiados(int $proyectoId, int $liderId, string $liderResp, array $colaboradores): void
+    private function sincronizarMateriasProyecto(int $proyectoId, array $materiasIds): array
     {
+        $idsLimpios = array_values(array_unique(array_filter(array_map('intval', $materiasIds), fn($id) => $id > 0)));
+
+        $validos = [];
+        if (!empty($idsLimpios)) {
+            $ph      = implode(',', array_fill(0, count($idsLimpios), '?'));
+            $stmtVal = $this->db->prepare(
+                "SELECT id FROM materias_grupos WHERE id IN ({$ph}) AND activo = 1 AND eliminado_en IS NULL"
+            );
+            $stmtVal->execute($idsLimpios);
+            $validos = array_map('intval', $stmtVal->fetchAll(PDO::FETCH_COLUMN));
+        }
+
+        if (empty($validos)) {
+            $this->db->prepare("DELETE FROM clase_proyectos WHERE proyecto_id = :pid")
+                     ->execute([':pid' => $proyectoId]);
+            $this->db->prepare("UPDATE materias_grupos SET proyecto_actual_id = NULL WHERE proyecto_actual_id = :pid")
+                     ->execute([':pid' => $proyectoId]);
+            return [];
+        }
+
+        $phVal = implode(',', array_fill(0, count($validos), '?'));
+        $this->db->prepare(
+            "DELETE FROM clase_proyectos WHERE proyecto_id = ? AND materia_grupo_id NOT IN ({$phVal})"
+        )->execute(array_merge([$proyectoId], $validos));
+
+        $this->db->prepare(
+            "UPDATE materias_grupos SET proyecto_actual_id = NULL WHERE proyecto_actual_id = ? AND id NOT IN ({$phVal})"
+        )->execute(array_merge([$proyectoId], $validos));
+
+        $stmtUpsertCp = $this->db->prepare(
+            "INSERT INTO clase_proyectos (materia_grupo_id, proyecto_id, es_principal)
+             VALUES (:mg, :pid, 1)
+             ON DUPLICATE KEY UPDATE es_principal = 1"
+        );
+        $stmtUpdMg = $this->db->prepare(
+            "UPDATE materias_grupos SET proyecto_actual_id = :pid WHERE id = :mg"
+        );
+
+        foreach ($validos as $mgId) {
+            $stmtUpsertCp->execute([':mg' => $mgId, ':pid' => $proyectoId]);
+            $stmtUpdMg->execute([':pid' => $proyectoId, ':mg' => $mgId]);
+        }
+
+        return $validos;
+    }
+
+    private function sincronizarMateriasHito(int $hitoId, array $materiasHitoIds, array $materiasProyecto): void
+    {
+        $this->db->prepare("DELETE FROM hito_materias WHERE hito_id = :hid")
+                 ->execute([':hid' => $hitoId]);
+
+        $idsLimpios = array_values(array_unique(array_filter(array_map('intval', $materiasHitoIds), fn($id) => $id > 0)));
+        if (!empty($materiasProyecto)) {
+            $idsLimpios = array_values(array_intersect($idsLimpios, $materiasProyecto));
+            if (empty($idsLimpios)) {
+                $idsLimpios = $materiasProyecto;
+            }
+        }
+
+        if (empty($idsLimpios)) {
+            return;
+        }
+
+        $stmtIns = $this->db->prepare(
+            "INSERT IGNORE INTO hito_materias (hito_id, materia_grupo_id) VALUES (:hid, :mg)"
+        );
+        foreach ($idsLimpios as $mgId) {
+            $stmtIns->execute([':hid' => $hitoId, ':mg' => $mgId]);
+        }
+    }
+
+    private function sincronizarDocentesColegiados(
+        int $proyectoId,
+        int $liderId,
+        string $liderResp,
+        array $colaboradores,
+        array $materiasProyecto = []
+    ): void {
         $this->db->prepare(
             "UPDATE proyecto_docentes SET activo = 0 WHERE proyecto_id = :pid"
         )->execute([':pid' => $proyectoId]);
@@ -451,11 +649,14 @@ class DirectivoProyectosModel
             ':resp' => trim($liderResp) !== '' ? trim($liderResp) : null,
         ]);
 
+        $registrados = [$liderId => true];
+
         foreach ($colaboradores as $col) {
             $colId = (int)($col['docente_id'] ?? 0);
-            if ($colId <= 0 || $colId === $liderId) {
+            if ($colId <= 0 || isset($registrados[$colId])) {
                 continue;
             }
+            $registrados[$colId] = true;
             $resp = trim((string)($col['responsabilidades'] ?? ''));
             $stmtUpsert->execute([
                 ':pid'  => $proyectoId,
@@ -463,6 +664,30 @@ class DirectivoProyectosModel
                 ':rol'  => 'colaborador',
                 ':resp' => $resp !== '' ? $resp : null,
             ]);
+        }
+
+        if (!empty($materiasProyecto)) {
+            $ph         = implode(',', array_fill(0, count($materiasProyecto), '?'));
+            $stmtDocMat = $this->db->prepare(
+                "SELECT docente_id, GROUP_CONCAT(CONCAT(nombre, ' (', grupo_codigo, ')') SEPARATOR ', ') AS mats
+                 FROM materias_grupos
+                 WHERE id IN ({$ph}) AND activo = 1 AND eliminado_en IS NULL
+                 GROUP BY docente_id"
+            );
+            $stmtDocMat->execute($materiasProyecto);
+            foreach ($stmtDocMat->fetchAll() as $dm) {
+                $did = (int)$dm['docente_id'];
+                if ($did <= 0 || isset($registrados[$did])) {
+                    continue;
+                }
+                $registrados[$did] = true;
+                $stmtUpsert->execute([
+                    ':pid'  => $proyectoId,
+                    ':did'  => $did,
+                    ':rol'  => 'colaborador',
+                    ':resp' => 'Titular de: ' . $dm['mats'],
+                ]);
+            }
         }
     }
 

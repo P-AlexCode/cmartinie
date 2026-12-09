@@ -97,7 +97,7 @@ class DocentePresenter
         }
 
         $hitos = $proyectoActivo !== null
-            ? $this->model->obtenerHitosDeProyecto((int)$proyectoActivo['id'])
+            ? $this->model->obtenerHitosDeProyecto((int)$proyectoActivo['id'], $materiaId)
             : [];
 
         $hitoSelId = isset($_GET['hito']) ? (int)$_GET['hito'] : 0;
@@ -153,19 +153,19 @@ class DocentePresenter
         $rubricasActivas = (new DocenteRubricasModel())->obtenerRubricasActivas();
 
         View::render('docente/clase', array_merge($base, [
-            'clase'          => $clase,
-            'proyectos'      => $proyectos,
-            'proyectoActivo' => $proyectoActivo,
-            'hitos'          => $hitos,
-            'hitoActivo'     => $hitoActivo,
-            'alumnos'        => $alumnos,
-            'totalInscritos' => $totalInscritos,
-            'aprobados'      => $aprobados,
-            'pendientes'     => $pendientes,
-            'avanceHito'     => $avanceHito,
-            'avisoClase'     => $avisosClase[0] ?? null,
-            'flashExito'     => $flashExito,
-            'flashError'     => $flashError,
+            'clase'           => $clase,
+            'proyectos'       => $proyectos,
+            'proyectoActivo'  => $proyectoActivo,
+            'hitos'           => $hitos,
+            'hitoActivo'      => $hitoActivo,
+            'alumnos'         => $alumnos,
+            'totalInscritos'  => $totalInscritos,
+            'aprobados'       => $aprobados,
+            'pendientes'      => $pendientes,
+            'avanceHito'      => $avanceHito,
+            'avisoClase'      => $avisosClase[0] ?? null,
+            'flashExito'      => $flashExito,
+            'flashError'      => $flashError,
             'rubricasActivas' => $rubricasActivas,
         ]), 'docente');
     }
@@ -210,7 +210,7 @@ class DocentePresenter
                 'estado'             => $estado,
                 'retroalimentacion'  => $retro,
                 'entregado_a_tiempo' => $aTiempo,
-                'criterios_niveles' => is_array($_POST['criterios_niveles'] ?? null) ? $_POST['criterios_niveles'] : [],
+                'criterios_niveles'  => is_array($_POST['criterios_niveles'] ?? null) ? $_POST['criterios_niveles'] : [],
             ], $docenteId, $docenteNombre, Security::clientIp());
 
             $msg = 'Evaluación registrada correctamente.';
@@ -223,7 +223,7 @@ class DocentePresenter
 
             $_SESSION['flash_exito'] = $msg;
         } catch (Throwable $e) {
-            $_SESSION['flash_error'] = $e->getMessage();
+            $_SESSION['flash_error'] = Security::mensajeSeguro($e, __METHOD__, 'No se pudo registrar la evaluación del hito.');
         }
 
         header('Location: ' . $destino);
@@ -246,21 +246,6 @@ class DocentePresenter
         exit;
     }
 
-    public function filaRevision(): void   { $this->renderPendiente('revision', 'FILA DE REVISIÓN'); }
-    public function proyectos(): void      { $this->renderPendiente('proyectos', 'PROYECTOS ABP'); }
-    public function historial(): void      { $this->renderPendiente('historial', 'HISTORIAL DE EVALUACIÓN'); }
-    public function notificaciones(): void { $this->renderPendiente('notificaciones', 'CENTRO DE NOTIFICACIONES'); }
-    public function configuracion(): void  { $this->renderPendiente('configuracion', 'CONFIGURACIÓN DE CUENTA'); }
-
-    private function renderPendiente(string $paginaActiva, string $tituloTopbar): void
-    {
-        $docenteId = (int)($_SESSION['usuario']['id'] ?? 0);
-        $base = $this->datosBaseLayout($docenteId, $tituloTopbar . ' - Colegio Martinie', $tituloTopbar);
-        $contenido = '<div class="content-pad"><div class="card"><h3 style="margin-bottom:8px;">Módulo en integración</h3><p style="font-size:14px;color:var(--text-muted);">Esta vista se conectará en el siguiente bloque del módulo Docente.</p></div></div>';
-        extract($base, EXTR_SKIP);
-        require dirname(__DIR__) . '/Views/layouts/docente.php';
-    }
-
     private function datosBaseLayout(int $docenteId, string $paginaActiva, string $tituloPagina, string $tituloTopbar, int $claseActivaId = 0): array
     {
         $config  = $this->model->obtenerConfiguracionColegio();
@@ -268,9 +253,9 @@ class DocentePresenter
             ? (int)$config['ciclo_actual_id']
             : null;
 
-        $clasesMenu    = $this->model->obtenerClasesDocente($docenteId, $cicloId);
-        $notifsRaw     = $this->model->obtenerNotificacionesTopbar($docenteId, 5);
-        $notifsTopbar  = [];
+        $clasesMenu   = $this->model->obtenerClasesDocente($docenteId, $cicloId);
+        $notifsRaw    = $this->model->obtenerNotificacionesTopbar($docenteId, 5);
+        $notifsTopbar = [];
         foreach ($notifsRaw as $n) {
             $n['fecha_legible'] = $this->formatearFechaCorta($n['creada_en']);
             $notifsTopbar[] = $n;

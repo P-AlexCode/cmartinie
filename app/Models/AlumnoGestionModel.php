@@ -447,6 +447,9 @@ class AlumnoGestionModel
             ':uid'  => $alumnoId,
         ]);
 
+        $this->db->prepare("UPDATE sesiones_recordadas SET activo = 0 WHERE usuario_id = :uid")
+                 ->execute([':uid' => $alumnoId]);
+
         $this->registrarBitacora($alumnoId, 'cambiar_password', 'usuarios', $alumnoId, $ip);
     }
 

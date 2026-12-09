@@ -63,6 +63,10 @@ class DocenteGestionModel
                 WHERE mg.docente_id = :doc
                   AND mg.activo = 1
                   AND mg.eliminado_en IS NULL
+                  AND (
+                      NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                      OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = mg.id)
+                  )
                   AND (eh.id IS NULL OR eh.estado IN ('pendiente', 'en_revision', 'con_correcciones'))";
 
         $params = [':doc' => $docenteId];
@@ -123,24 +127,30 @@ class DocenteGestionModel
         $rows = $stmt->fetchAll();
 
         $stmtHitos = $this->db->prepare(
-            "SELECT h.id, h.orden, h.nombre, h.fecha_limite,
+            "SELECT h.id, h.orden, h.nombre, h.fecha_limite, h.peso_porcentual,
+                    (SELECT COUNT(*) FROM hito_materias hm2 WHERE hm2.hito_id = h.id) AS total_mats_hito,
                     COUNT(CASE WHEN eh.estado = 'aprobada' THEN 1 END) AS aprobadas,
                     COUNT(CASE WHEN eh.estado = 'con_correcciones' THEN 1 END) AS correcciones,
                     AVG(eh.calificacion_100) AS promedio
              FROM hitos h
              LEFT JOIN evaluaciones_hito eh
                     ON eh.hito_id = h.id
-                   AND eh.materia_grupo_id = :mg
+                   AND eh.materia_grupo_id = :mg1
              WHERE h.proyecto_id = :pid
                AND h.activo = 1
                AND h.eliminado_en IS NULL
-             GROUP BY h.id, h.orden, h.nombre, h.fecha_limite
+               AND (
+                   NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                   OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = :mg2)
+               )
+             GROUP BY h.id, h.orden, h.nombre, h.fecha_limite, h.peso_porcentual
              ORDER BY h.orden ASC, h.id ASC"
         );
 
         foreach ($rows as &$row) {
             $stmtHitos->execute([
-                ':mg'  => (int)$row['materia_grupo_id'],
+                ':mg1' => (int)$row['materia_grupo_id'],
+                ':mg2' => (int)$row['materia_grupo_id'],
                 ':pid' => (int)$row['proyecto_id'],
             ]);
             $hitos = $stmtHitos->fetchAll();
@@ -295,6 +305,9 @@ class DocenteGestionModel
             ':hash' => Security::hashPassword($nueva),
             ':uid'  => $docenteId,
         ]);
+
+        $this->db->prepare("UPDATE sesiones_recordadas SET activo = 0 WHERE usuario_id = :uid")
+                 ->execute([':uid' => $docenteId]);
 
         $this->registrarBitacora($docenteId, 'cambiar_password', 'usuarios', $docenteId, $ip);
     }

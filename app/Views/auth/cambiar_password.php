@@ -44,13 +44,13 @@ $bgLogin       = !empty($configColegio['login_bg_url']) ? $configColegio['login_
                 <input type="hidden" name="csrf_token" value="<?= Security::e($csrf_token) ?>">
 
                 <div class="input-group">
-                    <label for="pwdObligNueva">Nueva Contraseña (mínimo 6 caracteres)</label>
-                    <input type="password" name="password_nueva" id="pwdObligNueva" minlength="6" placeholder="••••••••" required>
+                    <label for="pwdObligNueva">Nueva Contraseña (mínimo 8 caracteres)</label>
+                    <input type="password" name="password_nueva" id="pwdObligNueva" minlength="8" placeholder="••••••••" required>
                 </div>
 
                 <div class="input-group">
                     <label for="pwdObligConf">Confirmar Nueva Contraseña</label>
-                    <input type="password" name="password_confirma" id="pwdObligConf" minlength="6" placeholder="••••••••" required>
+                    <input type="password" name="password_confirma" id="pwdObligConf" minlength="8" placeholder="••••••••" required>
                 </div>
 
                 <button type="submit" class="btn-submit">Guardar y Entrar a la Plataforma</button>

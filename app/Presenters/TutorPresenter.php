@@ -93,15 +93,22 @@ class TutorPresenter
                 $p['dominio_class'] = $dom['class'];
 
                 foreach ($p['hitos'] as &$h) {
-                    $domH = $this->formatearDominio($h['nivel_dominio']);
-                    $h['dominio_label'] = $domH['label'];
-                    $h['dominio_class'] = $domH['class'];
-                    $h['evaluado_fmt']  = !empty($h['evaluado_en']) ? $this->formatearFechaCorta($h['evaluado_en']) : null;
+                    foreach ($h['evaluaciones'] as &$ev) {
+                        $domEv = $this->formatearDominio($ev['nivel_dominio']);
+                        $ev['dominio_label'] = $domEv['label'];
+                        $ev['dominio_class'] = $domEv['class'];
+                        $ev['evaluado_fmt']  = !empty($ev['evaluado_en']) ? $this->formatearFechaCorta($ev['evaluado_en']) : null;
+                    }
+                    unset($ev);
                 }
                 unset($h);
                 $proyectos[] = $p;
             }
         }
+
+        $flashExito = $_SESSION['flash_exito'] ?? null;
+        $flashError = $_SESSION['flash_error'] ?? null;
+        unset($_SESSION['flash_exito'], $_SESSION['flash_error']);
 
         View::render('tutor/proyectos', array_merge($base, [
             'hijos'      => $hijos,
@@ -109,6 +116,8 @@ class TutorPresenter
             'proyectos'  => $proyectos,
             'enCurso'    => $enCurso,
             'concluidos' => $concluidos,
+            'flashExito' => $flashExito,
+            'flashError' => $flashError,
         ]), 'tutor');
     }
 
@@ -136,7 +145,7 @@ class TutorPresenter
             $this->model->confirmarEnteradoEvaluacion($evaluacionId, $tutorId, $tutorNombre, Security::clientIp());
             $_SESSION['flash_exito'] = 'Confirmación de enterado enviada al docente titular.';
         } catch (Throwable $e) {
-            $_SESSION['flash_error'] = $e->getMessage();
+            $_SESSION['flash_error'] = Security::mensajeSeguro($e, __METHOD__, 'No se pudo registrar la confirmación de enterado.');
         }
 
         header('Location: ' . $redirect);
@@ -157,19 +166,6 @@ class TutorPresenter
         }
         header('Location: ' . $redirect);
         exit;
-    }
-
-    public function historial(): void      { $this->renderPendiente('historial', 'HISTORIAL DE EVALUACIÓN'); }
-    public function notificaciones(): void { $this->renderPendiente('notificaciones', 'CENTRO DE NOTIFICACIONES'); }
-    public function configuracion(): void  { $this->renderPendiente('configuracion', 'CONFIGURACIÓN DE CUENTA'); }
-
-    private function renderPendiente(string $paginaActiva, string $tituloTopbar): void
-    {
-        $tutorId = (int)($_SESSION['usuario']['id'] ?? 0);
-        $base    = $this->datosBaseLayout($tutorId, $paginaActiva, $tituloTopbar . ' - Colegio Martinie', $tituloTopbar);
-        $contenido = '<div class="content-pad"><div class="card"><h3 style="margin-bottom:8px;">Módulo en integración</h3><p style="font-size:14px;color:var(--text-muted);">Esta vista se conectará en la Parte 2 del módulo Tutor.</p></div></div>';
-        extract($base, EXTR_SKIP);
-        require dirname(__DIR__) . '/Views/layouts/tutor.php';
     }
 
     private function resolverHijoActivo(array $hijos): ?array

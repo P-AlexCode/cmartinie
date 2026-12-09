@@ -51,6 +51,7 @@ class DirectivoModel
         $nuevasVencidos    = 0;
         $resueltasAuto     = 0;
 
+        // 1. Auto-resolver alertas de inactividad si el alumno ya accedió recientemente
         $stmtAutoRes = $this->db->prepare(
             "UPDATE alertas_tempranas a
              INNER JOIN usuarios u ON u.id = a.alumno_id
@@ -63,6 +64,7 @@ class DirectivoModel
         $stmtAutoRes->execute([':umbral' => $umbral]);
         $resueltasAuto = $stmtAutoRes->rowCount();
 
+        // 2. Detectar alumnos activos con inactividad >= umbral_inactividad_dias
         $stmtInact = $this->db->prepare(
             "SELECT u.id, TRIM(CONCAT(u.nombre, ' ', u.apellidos)) AS nombre,
                     pa.matricula, pa.grupo_codigo,
@@ -144,6 +146,7 @@ class DirectivoModel
             }
         }
 
+        // 3. Detectar hitos vencidos con alumnos pendientes (solo en materias asignadas a cada hito)
         $sqlVenc = "SELECT mg.id AS materia_grupo_id, mg.nombre AS materia_nombre, mg.grupo_codigo,
                            mg.docente_id, pd.notif_recordatorios,
                            pt.id AS proyecto_id, pt.nombre AS proyecto_nombre,
@@ -151,7 +154,18 @@ class DirectivoModel
                            COUNT(ic.alumno_id) AS pendientes
                     FROM materias_grupos mg
                     INNER JOIN perfiles_docente pd ON pd.usuario_id = mg.docente_id
-                    INNER JOIN proyectos_transversales pt ON pt.id = mg.proyecto_actual_id AND pt.activo = 1 AND pt.eliminado_en IS NULL
+                    INNER JOIN (
+                        SELECT materia_grupo_id, proyecto_id FROM clase_proyectos
+                        UNION
+                        SELECT id AS materia_grupo_id, proyecto_actual_id AS proyecto_id
+                        FROM materias_grupos
+                        WHERE proyecto_actual_id IS NOT NULL
+                    ) rel ON rel.materia_grupo_id = mg.id
+                    INNER JOIN proyectos_transversales pt
+                            ON pt.id = rel.proyecto_id
+                           AND pt.estado = 'en_curso'
+                           AND pt.activo = 1
+                           AND pt.eliminado_en IS NULL
                     INNER JOIN hitos h ON h.proyecto_id = pt.id AND h.activo = 1 AND h.eliminado_en IS NULL
                     INNER JOIN inscripciones_clase ic ON ic.materia_grupo_id = mg.id AND ic.activo = 1
                     INNER JOIN usuarios ua ON ua.id = ic.alumno_id AND ua.activo = 1 AND ua.eliminado_en IS NULL
@@ -160,6 +174,10 @@ class DirectivoModel
                     WHERE mg.activo = 1
                       AND mg.eliminado_en IS NULL
                       AND h.fecha_limite < CURDATE()
+                      AND (
+                          NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                          OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = mg.id)
+                      )
                       AND (eh.id IS NULL OR eh.estado IN ('pendiente', 'en_revision'))";
         $paramsV = [];
         if ($cicloId !== null) {
@@ -221,9 +239,9 @@ class DirectivoModel
         }
 
         return [
-            'inactividad'   => $nuevasInactividad,
+            'inactividad'    => $nuevasInactividad,
             'hitos_vencidos' => $nuevasVencidos,
-            'resueltas'     => $resueltasAuto,
+            'resueltas'      => $resueltasAuto,
         ];
     }
 
@@ -267,11 +285,30 @@ class DirectivoModel
                AND u.creado_en >= (NOW() - INTERVAL 30 DAY)"
         )->fetchColumn();
 
-        $sqlProm = "SELECT AVG(eh.calificacion_100) AS promedio
+        $sqlProm = "SELECT CASE
+                               WHEN SUM(h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1))) > 0
+                               THEN SUM(eh.calificacion_100 * (h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1))))
+                                    / SUM(h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1)))
+                               ELSE AVG(eh.calificacion_100)
+                           END AS promedio
                     FROM evaluaciones_hito eh
                     INNER JOIN materias_grupos mg ON mg.id = eh.materia_grupo_id
+                    INNER JOIN hitos h ON h.id = eh.hito_id AND h.activo = 1 AND h.eliminado_en IS NULL
+                    LEFT JOIN (
+                        SELECT hito_id, COUNT(*) AS cnt
+                        FROM hito_materias
+                        GROUP BY hito_id
+                    ) hmc ON hmc.hito_id = h.id
                     WHERE eh.calificacion_100 IS NOT NULL
-                      AND mg.activo = 1";
+                      AND mg.activo = 1
+                      AND mg.eliminado_en IS NULL
+                      AND (
+                          hmc.cnt IS NULL
+                          OR EXISTS (
+                              SELECT 1 FROM hito_materias hm1
+                              WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = mg.id
+                          )
+                      )";
         $paramsCiclo = [];
         if ($cicloId !== null) {
             $sqlProm .= " AND mg.ciclo_id = :ciclo_id";
@@ -288,9 +325,16 @@ class DirectivoModel
                     FROM evaluaciones_hito eh
                     INNER JOIN usuarios u ON u.id = eh.alumno_id
                     INNER JOIN materias_grupos mg ON mg.id = eh.materia_grupo_id
+                    INNER JOIN hitos h ON h.id = eh.hito_id AND h.activo = 1 AND h.eliminado_en IS NULL
                     WHERE eh.nivel_dominio = 'Preformal'
                       AND u.activo = 1
-                      AND u.eliminado_en IS NULL";
+                      AND u.eliminado_en IS NULL
+                      AND mg.activo = 1
+                      AND mg.eliminado_en IS NULL
+                      AND (
+                          NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                          OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = mg.id)
+                      )";
         if ($cicloId !== null) {
             $sqlPref .= " AND mg.ciclo_id = :ciclo_id";
         }
@@ -312,12 +356,17 @@ class DirectivoModel
             "SELECT COUNT(*) FROM carreras WHERE activo = 1 AND es_tronco_comun = 0 AND eliminado_en IS NULL"
         )->fetchColumn();
 
-        $sqlHitos = "SELECT h.id, h.fecha_limite,
+        $sqlHitos = "SELECT h.id, h.fecha_limite, h.peso_porcentual,
                             COUNT(eh.id) AS total_evals,
                             SUM(CASE WHEN eh.estado = 'aprobada' THEN 1 ELSE 0 END) AS aprobadas
                      FROM hitos h
                      INNER JOIN proyectos_transversales pt ON pt.id = h.proyecto_id
-                     LEFT JOIN evaluaciones_hito eh ON eh.hito_id = h.id
+                     LEFT JOIN evaluaciones_hito eh
+                            ON eh.hito_id = h.id
+                           AND (
+                               NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                               OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = eh.materia_grupo_id)
+                           )
                      WHERE h.activo = 1
                        AND h.eliminado_en IS NULL
                        AND pt.activo = 1
@@ -325,7 +374,7 @@ class DirectivoModel
         if ($cicloId !== null) {
             $sqlHitos .= " AND pt.ciclo_id = :ciclo_id";
         }
-        $sqlHitos .= " GROUP BY h.id, h.fecha_limite";
+        $sqlHitos .= " GROUP BY h.id, h.fecha_limite, h.peso_porcentual";
 
         $stmtHitos = $this->db->prepare($sqlHitos);
         $stmtHitos->execute($paramsCiclo);
@@ -334,14 +383,19 @@ class DirectivoModel
         $hitosCompletados = 0;
         $hitosPendientes  = 0;
         $hitosRetrasados  = 0;
+        $pesoTotalHitos   = 0.0;
+        $pesoCompHitos    = 0.0;
         $hoy = date('Y-m-d');
 
         foreach ($hitosRows as $h) {
             $totalEvals = (int)$h['total_evals'];
             $aprobadas  = (int)$h['aprobadas'];
+            $pesoH      = (float)$h['peso_porcentual'];
+            $pesoTotalHitos += $pesoH;
 
             if ($totalEvals > 0 && $aprobadas === $totalEvals) {
                 $hitosCompletados++;
+                $pesoCompHitos += $pesoH;
             } elseif ($h['fecha_limite'] < $hoy) {
                 $hitosRetrasados++;
             } else {
@@ -350,24 +404,49 @@ class DirectivoModel
         }
 
         $totalHitos = count($hitosRows);
-        $porcentajeAvance = $totalHitos > 0
-            ? (int)round(($hitosCompletados / $totalHitos) * 100)
-            : 0;
+        if ($pesoTotalHitos > 0) {
+            $porcentajeAvance = min(100, (int)round(($pesoCompHitos / $pesoTotalHitos) * 100));
+        } else {
+            $porcentajeAvance = $totalHitos > 0
+                ? (int)round(($hitosCompletados / $totalHitos) * 100)
+                : 0;
+        }
 
         $sqlTopMat = "SELECT mg.id, mg.nombre AS materia_nombre,
                              c.nombre AS carrera_nombre, c.es_tronco_comun,
-                             AVG(eh.calificacion_100) AS promedio
+                             ev.promedio
                       FROM materias_grupos mg
                       INNER JOIN carreras c ON c.id = mg.carrera_id
-                      LEFT JOIN evaluaciones_hito eh
-                             ON eh.materia_grupo_id = mg.id
-                            AND eh.calificacion_100 IS NOT NULL
+                      LEFT JOIN (
+                          SELECT eh.materia_grupo_id,
+                                 CASE
+                                     WHEN SUM(h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1))) > 0
+                                     THEN SUM(eh.calificacion_100 * (h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1))))
+                                          / SUM(h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1)))
+                                     ELSE AVG(eh.calificacion_100)
+                                 END AS promedio
+                          FROM evaluaciones_hito eh
+                          INNER JOIN hitos h ON h.id = eh.hito_id AND h.activo = 1 AND h.eliminado_en IS NULL
+                          LEFT JOIN (
+                              SELECT hito_id, COUNT(*) AS cnt
+                              FROM hito_materias
+                              GROUP BY hito_id
+                          ) hmc ON hmc.hito_id = h.id
+                          WHERE eh.calificacion_100 IS NOT NULL
+                            AND (
+                                hmc.cnt IS NULL
+                                OR EXISTS (
+                                    SELECT 1 FROM hito_materias hm1
+                                    WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = eh.materia_grupo_id
+                                )
+                            )
+                          GROUP BY eh.materia_grupo_id
+                      ) ev ON ev.materia_grupo_id = mg.id
                       WHERE mg.activo = 1 AND mg.eliminado_en IS NULL";
         if ($cicloId !== null) {
             $sqlTopMat .= " AND mg.ciclo_id = :ciclo_id";
         }
-        $sqlTopMat .= " GROUP BY mg.id, mg.nombre, c.nombre, c.es_tronco_comun
-                        ORDER BY promedio DESC, mg.nombre ASC
+        $sqlTopMat .= " ORDER BY (ev.promedio IS NULL) ASC, ev.promedio DESC, mg.nombre ASC
                         LIMIT 5";
 
         $stmtTop = $this->db->prepare($sqlTopMat);

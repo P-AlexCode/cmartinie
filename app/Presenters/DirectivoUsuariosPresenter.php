@@ -158,7 +158,7 @@ class DirectivoUsuariosPresenter
             }
             $this->redirigirConMensaje($tipo, null, 'Error al guardar el registro en base de datos.');
         } catch (Throwable $e) {
-            $this->redirigirConMensaje($tipo, null, $e->getMessage());
+           $this->redirigirConMensaje($tipo, null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo procesar la operación del usuario.'));
         }
     }
 
@@ -239,7 +239,7 @@ class DirectivoUsuariosPresenter
             }
             $this->redirigirConMensaje($tipo, null, 'No se pudieron guardar los cambios.');
         } catch (Throwable $e) {
-            $this->redirigirConMensaje($tipo, null, $e->getMessage());
+            $this->redirigirConMensaje($tipo, null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo procesar la operación del usuario.'));
         }
     }
 
@@ -259,7 +259,7 @@ class DirectivoUsuariosPresenter
             $msg = $nuevo === 0 ? 'Usuario desactivado (baja lógica aplicada).' : 'Usuario reactivado correctamente.';
             $this->redirigirConMensaje($tipo, $msg);
         } catch (Throwable $e) {
-            $this->redirigirConMensaje($tipo, null, $e->getMessage());
+            $this->redirigirConMensaje($tipo, null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo procesar la operación del usuario.'));
         }
     }
 
@@ -480,14 +480,6 @@ class DirectivoUsuariosPresenter
             ];
         }
         return ['Padrón de Personal Docente', 'Docentes', $headers, $rows, $weights];
-    }
-
-    private function sanitizarCeldaCsv(string $valor): string
-    {
-        if ($valor !== '' && in_array($valor[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
-            return "'" . $valor;
-        }
-        return $valor;
     }
 
     private function redirigirConMensaje(string $tipo, ?string $exito = null, ?string $error = null): never

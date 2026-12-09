@@ -69,7 +69,18 @@ class DocenteParticipacionModel
         ?float $califManual,
         string $observaciones,
         string $ip
+        
     ): array {
+        $stmtInsc = $this->db->prepare(
+            "SELECT COUNT(*)
+             FROM inscripciones_clase ic
+             INNER JOIN usuarios u ON u.id = ic.alumno_id AND u.activo = 1 AND u.eliminado_en IS NULL
+             WHERE ic.materia_grupo_id = :mg AND ic.alumno_id = :al AND ic.activo = 1"
+        );
+        $stmtInsc->execute([':mg' => $materiaGrupoId, ':al' => $alumnoId]);
+        if ((int)$stmtInsc->fetchColumn() === 0) {
+            throw new RuntimeException('El estudiante seleccionado no está inscrito en esta clase.');
+        }
         $escala = [
             'Estrategico' => ['calif' => 100.00, 'xp' => 40],
             'Autonomo'    => ['calif' => 90.00,  'xp' => 30],

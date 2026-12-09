@@ -103,7 +103,7 @@ class DocenteParticipacionPresenter
             }
             $this->redirigir($materiaId, $fecha, $msg);
         } catch (Throwable $e) {
-            $this->redirigir($materiaId, $fecha, null, $e->getMessage());
+            $this->redirigir($materiaId, $fecha, null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo registrar la participación en clase.'));
         }
     }
 

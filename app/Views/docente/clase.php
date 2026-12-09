@@ -38,13 +38,39 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
     </div>
 
     <?php if (!empty($avisoClase)): ?>
-        <div class="class-notice">
+        <?php
+        $adjAvisoUrl = (string)($avisoClase['archivo_adjunto_url'] ?? '');
+        $esImgAviso  = $adjAvisoUrl !== '' && preg_match('/\.(png|jpe?g|webp|gif)$/i', $adjAvisoUrl) === 1;
+        ?>
+        <div class="class-notice"
+             data-com-id="<?= (int)$avisoClase['id'] ?>"
+             data-com-titulo="<?= Security::e($avisoClase['titulo']) ?>"
+             data-com-mensaje="<?= Security::e($avisoClase['mensaje']) ?>"
+             data-com-prioridad="<?= Security::e($avisoClase['prioridad'] ?? 'Normal') ?>"
+             data-com-expira="<?= Security::e($avisoClase['fecha_expiracion'] ?? '') ?>"
+             data-com-adjunto="<?= Security::e($adjAvisoUrl) ?>">
             <div class="class-notice-icon">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
             </div>
-            <div class="class-notice-text">
-                <h4><?= Security::e($avisoClase['titulo']) ?></h4>
+            <div class="class-notice-text" style="flex: 1;">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap;">
+                    <h4><?= Security::e($avisoClase['titulo']) ?></h4>
+                    <button type="button" class="btn-secondary" style="padding: 4px 10px; font-size: 11.5px;" onclick="abrirModalComunicadoGeneral(this)">Ver detalles</button>
+                </div>
                 <p><?= Security::e($avisoClase['mensaje']) ?></p>
+
+                <?php if ($esImgAviso): ?>
+                    <div style="margin-top: 10px;">
+                        <img src="/comunicados/adjunto/<?= (int)$avisoClase['id'] ?>?inline=1"
+                             alt="<?= Security::e($avisoClase['titulo']) ?>"
+                             onclick="abrirModalComunicadoGeneral(this)"
+                             style="max-width: 100%; max-height: 220px; border-radius: 10px; border: 1px solid var(--border); object-fit: cover; cursor: pointer; display: block;">
+                    </div>
+                <?php elseif ($adjAvisoUrl !== ''): ?>
+                    <a href="/comunicados/adjunto/<?= (int)$avisoClase['id'] ?>" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--blue); text-decoration: none; margin-top: 6px;">
+                        Descargar archivo adjunto
+                    </a>
+                <?php endif; ?>
             </div>
         </div>
     <?php endif; ?>
@@ -52,7 +78,7 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
     <?php if (empty($proyectos)): ?>
         <div class="card">
             <div class="empty-box">
-                Esta materia aún no tiene un proyecto transversal ABP vinculado. Solicita a Coordinación Académica vincular uno desde Materias y Grupos.
+                Esta materia aún no tiene un proyecto transversal ABP vinculado. Solicita a Coordinación Académica vincular uno desde Proyectos Transversales o Materias y Grupos.
             </div>
         </div>
     <?php else: ?>
@@ -76,8 +102,9 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
 
         <?php
         $docenteSesionId = (int)($_SESSION['usuario']['id'] ?? 0);
+        $tipoAprobAct    = $proyectoActivo['tipo_aprobacion'] ?? 'individual_por_docente';
         $puedeAprobar    = $proyectoActivo === null
-            || ($proyectoActivo['tipo_aprobacion'] ?? 'docente_lider') !== 'docente_lider'
+            || $tipoAprobAct !== 'docente_lider'
             || (int)($proyectoActivo['docente_responsable_id'] ?? 0) === $docenteSesionId;
         ?>
         <?php if ($proyectoActivo !== null && (!empty($proyectoActivo['metas']) || !empty($proyectoActivo['productos_esperados']) || !$puedeAprobar)): ?>
@@ -85,7 +112,7 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
                     <strong style="font-size: 13.5px; color: var(--text-dark);">Planificación del Proyecto Transversal</strong>
                     <span class="badge <?= $puedeAprobar ? 'autonomo' : 'resolutivo' ?>">
-                        <?= ($proyectoActivo['tipo_aprobacion'] ?? 'docente_lider') === 'individual_por_docente'
+                        <?= $tipoAprobAct === 'individual_por_docente'
                             ? 'Aprobación individual por docente'
                             : 'Aprobación final por Líder: ' . Security::e($proyectoActivo['lider_nombre'] ?? '') ?>
                     </span>
@@ -106,27 +133,55 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
 
         <?php if (empty($hitos)): ?>
             <div class="card">
-                <div class="empty-box">El proyecto seleccionado no tiene hitos configurados.</div>
+                <div class="empty-box">Esta materia no tiene hitos asignados en el proyecto transversal seleccionado.</div>
             </div>
         <?php else: ?>
             <div class="hito-tabs">
                 <?php foreach ($hitos as $h): ?>
-                    <?php $activoH = $hitoActivo && (int)$hitoActivo['id'] === (int)$h['id']; ?>
+                    <?php
+                    $activoH   = $hitoActivo && (int)$hitoActivo['id'] === (int)$h['id'];
+                    $pesoMat   = (float)($h['peso_en_materia'] ?? $h['peso_porcentual'] ?? 0);
+                    $numMats   = (int)($h['total_materias_hito'] ?? 1);
+                    $pesoLabel = rtrim(rtrim(number_format($pesoMat, 2), '0'), '.') . '%';
+                    ?>
                     <a href="/docente/clase/<?= (int)$clase['id'] ?>?proyecto=<?= (int)$proyectoActivo['id'] ?>&hito=<?= (int)$h['id'] ?>"
                        class="hito-tab <?= $activoH ? 'active' : '' ?>">
                         <span>Hito <?= (int)$h['orden'] ?>: <?= Security::e($h['nombre']) ?></span>
-                        <small>Límite: <?= Security::e($h['fecha_limite']) ?></small>
+                        <small>
+                            Límite: <?= Security::e($h['fecha_limite']) ?> · Valor en tu materia: <?= Security::e($pesoLabel) ?><?= $numMats > 1 ? " (compartido entre {$numMats})" : '' ?>
+                        </small>
                     </a>
                 <?php endforeach; ?>
             </div>
+
+            <?php
+            $pesoActivo = (float)($hitoActivo['peso_en_materia'] ?? $hitoActivo['peso_porcentual'] ?? 0);
+            $pesoTotalH = (float)($hitoActivo['peso_porcentual'] ?? $pesoActivo);
+            $compCon    = $hitoActivo['compartido_con'] ?? [];
+            $xpEnMat    = (int)($hitoActivo['xp_en_materia'] ?? $hitoActivo['xp_base'] ?? 100);
+            $xpEst      = (int)round($xpEnMat * 1.25);
+            $xpAut      = (int)round($xpEnMat * 1.00);
+            $xpRes      = (int)round($xpEnMat * 0.75);
+            $xpRec      = (int)round($xpEnMat * 0.50);
+            ?>
 
             <div class="card">
                 <div class="card-header">
                     <div>
                         <h3>Lista de Evaluación: <?= Security::e($hitoActivo['nombre']) ?></h3>
                         <p style="font-size: 12.5px; color: var(--text-muted); margin-top: 4px;">
-                            Fecha límite: <?= Security::e($hitoActivo['fecha_limite']) ?> · Haz clic en Evaluar para registrar nivel socioformativo y retroalimentación.
+                            Fecha límite: <?= Security::e($hitoActivo['fecha_limite']) ?>
+                            · Tu materia evalúa <strong><?= Security::e(rtrim(rtrim(number_format($pesoActivo, 2), '0'), '.')) ?>%</strong>
+                            <?php if (!empty($compCon)): ?>
+                                (de <?= Security::e(rtrim(rtrim(number_format($pesoTotalH, 2), '0'), '.')) ?>% total, compartido con: <?= Security::e(implode(', ', $compCon)) ?>)
+                            <?php endif; ?>
+                            · XP base de esta parte: <?= $xpEnMat ?> XP.
                         </p>
+                        <?php if (!empty($hitoActivo['descripcion'])): ?>
+                            <p style="font-size: 12.5px; color: var(--text-dark); margin-top: 6px;">
+                                <strong>Entregable / Descripción:</strong> <?= Security::e($hitoActivo['descripcion']) ?>
+                            </p>
+                        <?php endif; ?>
                     </div>
                     <div class="search-bar">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
@@ -235,7 +290,10 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
         <div class="modal-body">
             <div style="background: var(--bg-body); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; font-size: 13px;">
                 <strong>Hito:</strong> <?= Security::e($hitoActivo['nombre']) ?>
-                <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Proyecto: <?= Security::e($proyectoActivo['nombre']) ?></div>
+                <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
+                    Proyecto: <?= Security::e($proyectoActivo['nombre']) ?>
+                    · Peso en tu materia: <?= Security::e(rtrim(rtrim(number_format($pesoActivo, 2), '0'), '.')) ?>%
+                </div>
             </div>
 
             <?php if (!empty($rubricasActivas)): ?>
@@ -257,10 +315,10 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
             <div class="form-group">
                 <label for="evalNivel">Nivel de Dominio Socioformativo *</label>
                 <select class="form-input" name="nivel_dominio" id="evalNivel" onchange="ajustarEstadoPorNivel()" required>
-                    <option value="Estrategico">Estratégico (100 pts · +250 XP)</option>
-                    <option value="Autonomo">Autónomo (90 pts · +200 XP)</option>
-                    <option value="Resolutivo" selected>Resolutivo (80 pts · +150 XP)</option>
-                    <option value="Receptivo">Receptivo (70 pts · +100 XP)</option>
+                    <option value="Estrategico">Estratégico (100 pts · +<?= $xpEst ?> XP)</option>
+                    <option value="Autonomo">Autónomo (90 pts · +<?= $xpAut ?> XP)</option>
+                    <option value="Resolutivo" selected>Resolutivo (80 pts · +<?= $xpRes ?> XP)</option>
+                    <option value="Receptivo">Receptivo (70 pts · +<?= $xpRec ?> XP)</option>
                     <option value="Preformal">Preformal (50 pts · Requiere corrección / Alerta)</option>
                 </select>
             </div>
@@ -297,6 +355,8 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
 </div>
 <?php endif; ?>
 
+<?php require dirname(__DIR__) . '/partials/comunicado_modal.php'; ?>
+
 <script>
     const buscarInput = document.getElementById('buscarAlumnoClase');
     if (buscarInput) {
@@ -311,14 +371,17 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
 
     function abrirModalEvaluacion(btn) {
         const tr = btn.closest('tr');
-        const rs = document.getElementById('evalRubricaSelect'); if (rs) { rs.value = ''; renderizarCriteriosRubricaModal(); }
-        document.getElementById('evalAlumnoId').value = tr.getAttribute('data-alumno-id');
-        document.getElementById('evalSubtitulo').textContent =
-            `${tr.getAttribute('data-nombre')} (${tr.getAttribute('data-matricula')})`;
-        document.getElementById('evalNivel').value    = tr.getAttribute('data-nivel') || 'Resolutivo';
-        document.getElementById('evalEstado').value   = tr.getAttribute('data-estado') || 'aprobada';
-        document.getElementById('evalATiempo').checked = tr.getAttribute('data-tiempo') === '1';
-        document.getElementById('evalRetro').value    = tr.getAttribute('data-retro') || '';
+        const rs = document.getElementById('evalRubricaSelect');
+        if (rs) {
+            rs.value = '';
+            renderizarCriteriosRubricaModal();
+        }
+        document.getElementById('evalAlumnoId').value        = tr.getAttribute('data-alumno-id');
+        document.getElementById('evalSubtitulo').textContent = `${tr.getAttribute('data-nombre')} (${tr.getAttribute('data-matricula')})`;
+        document.getElementById('evalNivel').value           = tr.getAttribute('data-nivel') || 'Resolutivo';
+        document.getElementById('evalEstado').value          = tr.getAttribute('data-estado') || 'aprobada';
+        document.getElementById('evalATiempo').checked       = tr.getAttribute('data-tiempo') === '1';
+        document.getElementById('evalRetro').value           = tr.getAttribute('data-retro') || '';
 
         ajustarEstadoPorNivel();
         document.getElementById('evalModal').classList.add('active');
@@ -339,8 +402,8 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
     const RUBRICAS_ACT = <?= json_encode($rubricasActivas ?? [], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
     function renderizarCriteriosRubricaModal() {
-        const sel = document.getElementById('evalRubricaSelect');
-        const box = document.getElementById('evalRubricaBox');
+        const sel  = document.getElementById('evalRubricaSelect');
+        const box  = document.getElementById('evalRubricaBox');
         const cont = document.getElementById('evalRubricaCriterios');
         if (!sel || !box || !cont) return;
 
@@ -389,7 +452,7 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
     }
 
     function calcularResultadoRubricaModal() {
-        let suma = 0;
+        let suma  = 0;
         let pesos = 0;
         document.querySelectorAll('.rubrica-modal-select').forEach((s) => {
             const opt  = s.options[s.selectedIndex];

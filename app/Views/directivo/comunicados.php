@@ -340,7 +340,13 @@ $hoy = date('Y-m-d');
 
             <div class="notice-preview-box" id="detComMensaje"></div>
 
-            <div id="detComAdjuntoWrap" style="display: none;">
+            <div id="detComImgWrap" style="display: none; margin-top: 12px; text-align: center; background: rgba(71, 85, 105, 0.04); border: 1px solid var(--border); border-radius: 12px; padding: 10px;">
+                <a href="#" id="detComImgLink" target="_blank" rel="noopener" title="Abrir imagen en tamaño completo">
+                    <img id="detComImg" src="" alt="Imagen adjunta del comunicado" style="max-width: 100%; max-height: 360px; border-radius: 8px; object-fit: contain; display: block; margin: 0 auto;">
+                </a>
+            </div>
+
+            <div id="detComAdjuntoWrap" style="display: none; margin-top: 12px;">
                 <a href="#" id="detComAdjuntoLink" class="btn-export excel">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                     Descargar Archivo Adjunto
@@ -444,9 +450,10 @@ $hoy = date('Y-m-d');
 
 <script>
     function abrirModalVerComunicado(btn) {
-        const tr = btn.closest('tr');
-        const id = tr.getAttribute('data-id');
-        const adj = tr.getAttribute('data-adjunto') || '';
+        const tr    = btn.closest('tr');
+        const id    = tr.getAttribute('data-id');
+        const adj   = tr.getAttribute('data-adjunto') || '';
+        const esImg = /\.(png|jpe?g|webp|gif)$/i.test(adj);
 
         document.getElementById('detComTitulo').textContent    = tr.getAttribute('data-titulo') || '';
         document.getElementById('detComMeta').textContent      = `Publicado por ${tr.getAttribute('data-autor')} · ${tr.getAttribute('data-creado')}`;
@@ -458,11 +465,29 @@ $hoy = date('Y-m-d');
 
         const adjWrap = document.getElementById('detComAdjuntoWrap');
         const adjLink = document.getElementById('detComAdjuntoLink');
+        const imgWrap = document.getElementById('detComImgWrap');
+        const imgEl   = document.getElementById('detComImg');
+        const imgLink = document.getElementById('detComImgLink');
+
         if (adj !== '') {
+            const urlBase   = '/directivo/comunicados/adjunto/' + encodeURIComponent(id);
+            const urlInline = urlBase + '?inline=1';
+
             adjWrap.style.display = 'block';
-            adjLink.href = '/directivo/comunicados/adjunto/' + encodeURIComponent(id);
+            adjLink.href = urlBase;
+
+            if (esImg) {
+                imgEl.src = urlInline;
+                imgLink.href = urlInline;
+                imgWrap.style.display = 'block';
+            } else {
+                imgEl.src = '';
+                imgWrap.style.display = 'none';
+            }
         } else {
             adjWrap.style.display = 'none';
+            imgEl.src = '';
+            imgWrap.style.display = 'none';
         }
 
         document.getElementById('viewComModal').classList.add('active');

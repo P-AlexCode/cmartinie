@@ -13,6 +13,8 @@ use Throwable;
 
 class DirectivoProyectosPresenter
 {
+    private const MAX_HITOS = 30;
+
     private DirectivoModel $directivoModel;
     private DirectivoProyectosModel $proyectosModel;
 
@@ -34,20 +36,23 @@ class DirectivoProyectosPresenter
             ? (int)$base['configColegio']['ciclo_actual_id']
             : null;
 
-        $carreras  = $this->proyectosModel->obtenerCarrerasActivas();
-        $docentes  = $this->proyectosModel->obtenerDocentesActivos();
-        $proyectos = $this->proyectosModel->obtenerProyectos($cicloId);
+        $carreras            = $this->proyectosModel->obtenerCarrerasActivas();
+        $docentes            = $this->proyectosModel->obtenerDocentesActivos();
+        $materiasDisponibles = $this->proyectosModel->obtenerMateriasActivas($cicloId);
+        $proyectos           = $this->proyectosModel->obtenerProyectos($cicloId);
 
         $flashExito = $_SESSION['flash_exito'] ?? null;
         $flashError = $_SESSION['flash_error'] ?? null;
         unset($_SESSION['flash_exito'], $_SESSION['flash_error']);
 
         View::render('directivo/proyectos_transversales', array_merge($base, [
-            'carreras'   => $carreras,
-            'docentes'   => $docentes,
-            'proyectos'  => $proyectos,
-            'flashExito' => $flashExito,
-            'flashError' => $flashError,
+            'carreras'            => $carreras,
+            'docentes'            => $docentes,
+            'materiasDisponibles' => $materiasDisponibles,
+            'proyectos'           => $proyectos,
+            'maxHitos'            => self::MAX_HITOS,
+            'flashExito'          => $flashExito,
+            'flashError'          => $flashError,
         ]), 'directivo');
     }
 
@@ -69,8 +74,8 @@ class DirectivoProyectosPresenter
         $datos = $this->extraerPayloadProyecto(false);
         $datos['ciclo_id'] = $cicloId;
 
-        if (count($datos['hitos']) < 3 || count($datos['hitos']) > 8) {
-            $this->redirigir(null, 'Debes configurar entre 3 y 8 hitos con nombre y fecha límite válidos.');
+        if (count($datos['hitos']) < 1 || count($datos['hitos']) > self::MAX_HITOS) {
+            $this->redirigir(null, 'Debes configurar entre 1 y ' . self::MAX_HITOS . ' hitos con nombre, peso y fecha límite válidos.');
         }
 
         try {
@@ -81,8 +86,8 @@ class DirectivoProyectosPresenter
             );
 
             $this->redirigir("Proyecto transversal \"{$datos['nombre']}\" registrado con " . count($datos['hitos']) . " hitos.");
-        } catch (Throwable) {
-            $this->redirigir(null, 'No se pudo guardar el proyecto transversal.');
+        } catch (Throwable $e) {
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo guardar el proyecto transversal.'));
         }
     }
 
@@ -98,8 +103,8 @@ class DirectivoProyectosPresenter
         }
 
         $datos = $this->extraerPayloadProyecto(true);
-        if (empty($datos['hitos'])) {
-            $this->redirigir(null, 'Los nombres y fechas de los hitos no pueden quedar vacíos.');
+        if (count($datos['hitos']) < 1 || count($datos['hitos']) > self::MAX_HITOS) {
+            $this->redirigir(null, 'El proyecto debe tener entre 1 y ' . self::MAX_HITOS . ' hitos con nombre, peso y fecha válidos.');
         }
 
         try {
@@ -111,8 +116,8 @@ class DirectivoProyectosPresenter
             );
 
             $this->redirigir('Proyecto transversal actualizado correctamente.');
-        } catch (Throwable) {
-            $this->redirigir(null, 'No se pudieron guardar los cambios del proyecto.');
+        } catch (Throwable $e) {
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudieron guardar los cambios del proyecto.'));
         }
     }
 
@@ -131,7 +136,7 @@ class DirectivoProyectosPresenter
             );
             $this->redirigir($nuevo === 0 ? 'Proyecto dado de baja lógicamente.' : 'Proyecto reactivado correctamente.');
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo actualizar el estado del proyecto.'));
         }
     }
 
@@ -149,8 +154,8 @@ class DirectivoProyectosPresenter
                 Security::clientIp()
             );
             $this->redirigir("Se desactivaron {$total} proyecto(s) transversal(es).");
-        } catch (Throwable) {
-            $this->redirigir(null, 'No se pudo completar la desactivación masiva.');
+        } catch (Throwable $e) {
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo completar la desactivación masiva.'));
         }
     }
 
@@ -169,7 +174,7 @@ class DirectivoProyectosPresenter
             $headers,
             $rows,
             'proyectos_abp_' . date('Ymd') . '.pdf',
-            [20, 6, 17, 15, 13, 10, 8, 5, 6]
+            [18, 5, 16, 17, 15, 9, 9, 5, 6]
         );
     }
 
@@ -177,17 +182,19 @@ class DirectivoProyectosPresenter
     {
         $config  = $this->directivoModel->obtenerConfiguracionColegio();
         $cicloId = isset($config['ciclo_actual_id']) && $config['ciclo_actual_id'] !== null ? (int)$config['ciclo_actual_id'] : null;
-        $headers = ['Proyecto', 'Sem', 'Docente Líder', 'Carreras', 'Aprobación', 'Inicio', 'Cierre', 'Hitos', 'Estado'];
+        $headers = ['Proyecto', 'Sem', 'Docente Líder', 'Materias Participantes', 'Carreras', 'Inicio', 'Cierre', 'Hitos', 'Estado'];
         $rows    = [];
         foreach ($this->proyectosModel->obtenerProyectos($cicloId) as $p) {
             $carrerasTxt = implode(', ', array_map(fn($c) => $c['nombre'], $p['carreras']));
-            $aprobLabel  = $p['tipo_aprobacion'] === 'individual_por_docente' ? 'Individual por docente' : 'Docente líder';
+            $materiasTxt = !empty($p['materias'])
+                ? implode(', ', array_map(fn($m) => $m['label'], $p['materias']))
+                : 'Sin materias vinculadas';
             $rows[] = [
                 $p['nombre'],
                 $p['semestre'] . '°',
                 $p['docente_nombre'],
+                $materiasTxt,
                 $carrerasTxt,
-                $aprobLabel,
                 $p['fecha_inicio'],
                 $p['fecha_fin'],
                 count($p['hitos']),
@@ -203,7 +210,7 @@ class DirectivoProyectosPresenter
         $descripcion = trim((string)($_POST['descripcion'] ?? ''));
         $metas       = trim((string)($_POST['metas'] ?? ''));
         $productos   = trim((string)($_POST['productos_esperados'] ?? ''));
-        $tipoAprob   = (string)($_POST['tipo_aprobacion'] ?? 'docente_lider');
+        $tipoAprob   = (string)($_POST['tipo_aprobacion'] ?? 'individual_por_docente');
         $semestre    = max(1, min(6, (int)($_POST['semestre'] ?? 4)));
         $grado       = (int)ceil($semestre / 2);
         $docenteRef  = trim((string)($_POST['docente_ref'] ?? ''));
@@ -211,13 +218,19 @@ class DirectivoProyectosPresenter
         $fechaInicio = trim((string)($_POST['fecha_inicio'] ?? ''));
         $fechaFin    = trim((string)($_POST['fecha_fin'] ?? ''));
         $carrerasRaw = $_POST['carreras_ids'] ?? [];
+        $materiasRaw = $_POST['materias_ids'] ?? [];
 
-        if (!in_array($tipoAprob, ['docente_lider', 'individual_por_docente'], true)) {
-            $tipoAprob = 'docente_lider';
+        if (!in_array($tipoAprob, ['individual_por_docente', 'docente_lider'], true)) {
+            $tipoAprob = 'individual_por_docente';
         }
 
         $carrerasIds = array_values(array_unique(array_filter(
             array_map('intval', is_array($carrerasRaw) ? $carrerasRaw : []),
+            fn($id) => $id > 0
+        )));
+
+        $materiasIds = array_values(array_unique(array_filter(
+            array_map('intval', is_array($materiasRaw) ? $materiasRaw : []),
             fn($id) => $id > 0
         )));
 
@@ -231,13 +244,13 @@ class DirectivoProyectosPresenter
 
         $docenteId = $this->proyectosModel->resolverDocentePorReferencia($docenteRef);
         if ($docenteId === null) {
-            $this->redirigir(null, 'Selecciona un docente líder activo de la lista desplegable.');
+            $this->redirigir(null, 'Selecciona un docente coordinador activo de la lista desplegable.');
         }
 
-        $colabRefs  = is_array($_POST['colab_docentes'] ?? null) ? $_POST['colab_docentes'] : [];
-        $colabResps = is_array($_POST['colab_responsabilidades'] ?? null) ? $_POST['colab_responsabilidades'] : [];
+        $colabRefs     = is_array($_POST['colab_docentes'] ?? null) ? $_POST['colab_docentes'] : [];
+        $colabResps    = is_array($_POST['colab_responsabilidades'] ?? null) ? $_POST['colab_responsabilidades'] : [];
         $colaboradores = [];
-        $vistos = [$docenteId => true];
+        $vistos        = [$docenteId => true];
 
         foreach ($colabRefs as $idx => $ref) {
             $refStr = trim((string)$ref);
@@ -260,8 +273,17 @@ class DirectivoProyectosPresenter
             is_array($_POST['hito_nombres'] ?? null) ? $_POST['hito_nombres'] : [],
             is_array($_POST['hito_fechas'] ?? null) ? $_POST['hito_fechas'] : [],
             is_array($_POST['hito_descripciones'] ?? null) ? $_POST['hito_descripciones'] : [],
-            is_array($_POST['hito_xps'] ?? null) ? $_POST['hito_xps'] : []
+            is_array($_POST['hito_xps'] ?? null) ? $_POST['hito_xps'] : [],
+            is_array($_POST['hito_pesos'] ?? null) ? $_POST['hito_pesos'] : [],
+            is_array($_POST['hito_materias'] ?? null) ? $_POST['hito_materias'] : []
         );
+
+        if (!empty($hitos)) {
+            $sumaPesos = array_sum(array_map(fn($h) => (float)$h['peso_porcentual'], $hitos));
+            if (abs($sumaPesos - 100.0) > 0.25) {
+                $this->redirigir(null, sprintf('La suma de porcentajes de los hitos debe ser exactamente 100%% (actual: %.2f%%).', $sumaPesos));
+            }
+        }
 
         return [
             'nombre'                => $nombre,
@@ -277,14 +299,27 @@ class DirectivoProyectosPresenter
             'fecha_inicio'          => $fechaInicio,
             'fecha_fin'             => $fechaFin,
             'carreras_ids'          => $carrerasIds,
+            'materias_ids'          => $materiasIds,
             'hitos'                 => $hitos,
         ];
     }
 
-    private function armarHitos(array $ids, array $nombres, array $fechas, array $descripciones, array $xps): array
-    {
+    private function armarHitos(
+        array $ids,
+        array $nombres,
+        array $fechas,
+        array $descripciones,
+        array $xps,
+        array $pesos,
+        array $materiasPorHito
+    ): array {
         $total = min(count($nombres), count($fechas));
-        $lista = [];
+        if ($total <= 0) {
+            return [];
+        }
+
+        $pesoDefault = round(100.0 / $total, 2);
+        $lista       = [];
 
         for ($i = 0; $i < $total; $i++) {
             $nom = trim((string)$nombres[$i]);
@@ -292,15 +327,26 @@ class DirectivoProyectosPresenter
             if ($nom === '' || $fec === '') {
                 return [];
             }
-            $xp = isset($xps[$i]) ? (int)$xps[$i] : 200;
-            $xp = max(50, min(1000, $xp > 0 ? $xp : 200));
+
+            $xp = isset($xps[$i]) ? (int)$xps[$i] : 100;
+            $xp = max(20, min(1000, $xp > 0 ? $xp : 100));
+
+            $peso = isset($pesos[$i]) && $pesos[$i] !== '' ? round((float)$pesos[$i], 2) : $pesoDefault;
+            if ($peso <= 0 || $peso > 100) {
+                return [];
+            }
+
+            $matsRaw = isset($materiasPorHito[$i]) && is_array($materiasPorHito[$i]) ? $materiasPorHito[$i] : [];
+            $matsIds = array_values(array_unique(array_filter(array_map('intval', $matsRaw), fn($id) => $id > 0)));
 
             $lista[] = [
-                'id'          => isset($ids[$i]) ? (int)$ids[$i] : 0,
-                'nombre'      => $nom,
-                'descripcion' => trim((string)($descripciones[$i] ?? '')),
-                'fecha'       => $fec,
-                'xp_base'     => $xp,
+                'id'              => isset($ids[$i]) ? (int)$ids[$i] : 0,
+                'nombre'          => $nom,
+                'descripcion'     => trim((string)($descripciones[$i] ?? '')),
+                'fecha'           => $fec,
+                'xp_base'         => $xp,
+                'peso_porcentual' => $peso,
+                'materias_ids'    => $matsIds,
             ];
         }
 

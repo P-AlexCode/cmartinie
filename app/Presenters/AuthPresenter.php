@@ -14,6 +14,7 @@ class AuthPresenter
 {
     private AuthModel $authModel;
     private const ROLES_PERMITIDOS = ['alumno', 'docente', 'directivo', 'tutor'];
+    private const DUMMY_HASH = '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG';
 
     public function __construct()
     {
@@ -36,22 +37,28 @@ class AuthPresenter
             }
 
             session_regenerate_id(true);
-            $_SESSION['usuario'] = $res['usuario'];
+            $_SESSION['usuario']                = $res['usuario'];
+            $_SESSION['ua_hash']                = hash('sha256', substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255));
+            $_SESSION['session_regenerated_at'] = time();
+            $_SESSION['last_user_check']        = time();
+            Security::rotateCsrfToken();
 
-            $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
             setcookie('MARTINIE_REMEMBER', $res['nueva_cookie'], [
                 'expires'  => time() + (15 * 86400),
                 'path'     => '/',
-                'secure'   => $isHttps,
+                'secure'   => Security::isHttps(),
                 'httponly' => true,
                 'samesite' => 'Lax',
             ]);
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            Security::logError('AuthPresenter::intentarAutoLogin', $e);
         }
     }
 
     public function mostrarLogin(?string $error = null, string $rolActivo = 'alumno', string $identificadorPrevio = ''): void
     {
+        Security::sendNoCacheHeaders();
+
         if (!empty($_SESSION['usuario'])) {
             if (!empty($_SESSION['usuario']['debe_cambiar_password'])) {
                 header('Location: /cambiar-password-obligatorio');
@@ -104,9 +111,11 @@ class AuthPresenter
             return;
         }
 
-        $usuario = $this->authModel->buscarParaLogin($rolTab, $identificador);
+        $usuario   = $this->authModel->buscarParaLogin($rolTab, $identificador);
+        $hashCheck = $usuario ? (string)$usuario['password_hash'] : self::DUMMY_HASH;
+        $pwdValida = password_verify($password, $hashCheck);
 
-        if (!$usuario || (int)$usuario['activo'] !== 1 || !password_verify($password, $usuario['password_hash'])) {
+        if (!$usuario || (int)$usuario['activo'] !== 1 || !$pwdValida) {
             $this->authModel->registrarIntento($rolTab, $identificador, $ip, false);
             $this->mostrarLogin('Credenciales inválidas o cuenta inactiva.', $rolTab, $identificador);
             return;
@@ -124,17 +133,21 @@ class AuthPresenter
             'rol_clave'             => $usuario['rol_clave'],
             'rol_nombre'            => $usuario['rol_nombre'],
             'identificador'         => $usuario['identificador_visible'],
+            'es_super_admin'        => (int)($usuario['es_super_admin'] ?? 0) === 1,
             'tema_oscuro'           => (int)($usuario['tema_oscuro'] ?? 0) === 1,
             'debe_cambiar_password' => (int)($usuario['debe_cambiar_password'] ?? 0) === 1,
         ];
+        $_SESSION['ua_hash']                = hash('sha256', substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255));
+        $_SESSION['session_regenerated_at'] = time();
+        $_SESSION['last_user_check']        = time();
+        Security::rotateCsrfToken();
 
         if ($recordar) {
             $cookieVal = $this->authModel->crearTokenRecordar((int)$usuario['id']);
-            $isHttps   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
             setcookie('MARTINIE_REMEMBER', $cookieVal, [
                 'expires'  => time() + (15 * 86400),
                 'path'     => '/',
-                'secure'   => $isHttps,
+                'secure'   => Security::isHttps(),
                 'httponly' => true,
                 'samesite' => 'Lax',
             ]);
@@ -181,8 +194,9 @@ class AuthPresenter
         $nueva    = (string)($_POST['password_nueva'] ?? '');
         $confirma = (string)($_POST['password_confirma'] ?? '');
 
-        if (strlen($nueva) < 6) {
-            $this->mostrarCambioObligatorio('Tu nueva contraseña debe tener al menos 6 caracteres.');
+        $errorPwd = Security::validarFortalezaPassword($nueva);
+        if ($errorPwd !== null) {
+            $this->mostrarCambioObligatorio($errorPwd);
             return;
         }
 
@@ -195,8 +209,11 @@ class AuthPresenter
             $uid = (int)$_SESSION['usuario']['id'];
             $this->authModel->actualizarPasswordObligatorio($uid, $nueva, Security::clientIp());
             $_SESSION['usuario']['debe_cambiar_password'] = false;
+            session_regenerate_id(true);
+            Security::rotateCsrfToken();
             $this->redirigirPorRol($_SESSION['usuario']['rol_clave']);
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            Security::logError('AuthPresenter::procesarCambioObligatorio', $e);
             $this->mostrarCambioObligatorio('No se pudo actualizar tu contraseña. Intenta nuevamente.');
         }
     }
@@ -224,7 +241,8 @@ class AuthPresenter
             $this->authModel->actualizarTemaOscuro((int)$_SESSION['usuario']['id'], $oscuro);
             $_SESSION['usuario']['tema_oscuro'] = $oscuro;
             echo json_encode(['ok' => true, 'tema_oscuro' => $oscuro ? 1 : 0]);
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            Security::logError('AuthPresenter::guardarTemaOscuro', $e);
             http_response_code(500);
             echo json_encode(['ok' => false]);
         }
@@ -233,6 +251,8 @@ class AuthPresenter
 
     public function mostrarRecuperar(?string $error = null, ?string $exito = null): void
     {
+        Security::sendNoCacheHeaders();
+
         if (!empty($_SESSION['usuario'])) {
             $this->redirigirPorRol($_SESSION['usuario']['rol_clave']);
         }
@@ -279,20 +299,23 @@ class AuthPresenter
             }
 
             $this->mostrarRecuperar(null, $mensajeGenerico);
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            Security::logError('AuthPresenter::enviarRecuperacion', $e);
             $this->mostrarRecuperar('Ocurrió un error al procesar la solicitud de recuperación.');
         }
     }
 
     public function mostrarRestablecer(?string $error = null): void
     {
+        Security::sendNoCacheHeaders();
+
         $token = trim((string)($_GET['token'] ?? $_POST['token'] ?? ''));
         $datos = null;
 
         try {
             $datos = $this->authModel->validarTokenRecuperacion($token);
         } catch (Throwable $e) {
-            error_log('Error al validar token de recuperacion: ' . $e->getMessage());
+            Security::logError('AuthPresenter::mostrarRestablecer', $e);
             $error = $error ?? 'No se pudo verificar el enlace de recuperación. Solicita uno nuevo.';
         }
 
@@ -323,10 +346,12 @@ class AuthPresenter
         $nueva    = (string)($_POST['password_nueva'] ?? '');
         $confirma = (string)($_POST['password_confirma'] ?? '');
 
-        if (strlen($nueva) < 8) {
-            $this->mostrarRestablecer('La nueva contraseña debe tener al menos 8 caracteres.');
+        $errorPwd = Security::validarFortalezaPassword($nueva);
+        if ($errorPwd !== null) {
+            $this->mostrarRestablecer($errorPwd);
             return;
         }
+
         if ($nueva !== $confirma) {
             $this->mostrarRestablecer('La nueva contraseña y su confirmación no coinciden.');
             return;
@@ -343,7 +368,8 @@ class AuthPresenter
             $_SESSION['auth_exito'] = 'Contraseña actualizada correctamente. Ya puedes iniciar sesión como Directivo.';
             header('Location: /login');
             exit;
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            Security::logError('AuthPresenter::procesarRestablecer', $e);
             $this->mostrarRestablecer('No se pudo actualizar la contraseña. Intenta nuevamente.');
         }
     }
@@ -354,7 +380,13 @@ class AuthPresenter
             if (!empty($_SESSION['usuario']['id'])) {
                 $this->authModel->revocarTokensUsuario((int)$_SESSION['usuario']['id']);
             }
-            setcookie('MARTINIE_REMEMBER', '', time() - 3600, '/');
+            setcookie('MARTINIE_REMEMBER', '', [
+                'expires'  => time() - 3600,
+                'path'     => '/',
+                'secure'   => Security::isHttps(),
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
             Security::destroySession();
         }
         header('Location: /login');
@@ -367,7 +399,7 @@ class AuthPresenter
         if ($envUrl !== '') {
             return $envUrl;
         }
-        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $scheme = Security::isHttps() ? 'https' : 'http';
         $host   = $_SERVER['HTTP_HOST'] ?? 'localhost';
         return $scheme . '://' . $host;
     }

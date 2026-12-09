@@ -17,6 +17,10 @@ if (is_file($envFile)) {
     }
 }
 
+$esLocal = strtolower((string)($_ENV['APP_ENV'] ?? 'production')) === 'local';
+ini_set('display_errors', $esLocal ? '1' : '0');
+error_reporting($esLocal ? E_ALL : (E_ALL & ~E_DEPRECATED & ~E_STRICT));
+
 spl_autoload_register(function (string $class): void {
     $prefix = 'App\\';
     if (!str_starts_with($class, $prefix)) {
@@ -31,6 +35,7 @@ spl_autoload_register(function (string $class): void {
 
 use App\Core\Router;
 use App\Core\Security;
+use App\Core\View;
 use App\Presenters\AuthPresenter;
 use App\Presenters\DirectivoPresenter;
 use App\Presenters\DocentePresenter;
@@ -51,9 +56,22 @@ use App\Presenters\DocenteEquiposPresenter;
 use App\Presenters\DocenteRubricasPresenter;
 use App\Presenters\DocenteParticipacionPresenter;
 use App\Presenters\DirectivoGamificacionPresenter;
+use App\Presenters\DirectivoAdministradoresPresenter;
+use App\Presenters\DirectivoBitacoraPresenter;
 
-Security::sendHeaders();
-Security::initSession();
+set_exception_handler(function (\Throwable $e) use ($esLocal): void {
+    Security::logError('UnhandledException', $e);
+    if (!headers_sent()) {
+        http_response_code(500);
+    }
+    if ($esLocal) {
+        echo '<pre>' . htmlspecialchars((string)$e, ENT_QUOTES, 'UTF-8') . '</pre>';
+        exit;
+    }
+    View::render('errors/500');
+    exit;
+});
+
 Security::sendHeaders();
 Security::initSession();
 AuthPresenter::intentarAutoLogin();
@@ -216,5 +234,18 @@ $router->post('/directivo/gamificacion/insignias/editar', [DirectivoGamificacion
 $router->post('/directivo/gamificacion/insignias/estado', [DirectivoGamificacionPresenter::class, 'cambiarEstadoInsignia'], $rolesDir);
 $router->post('/directivo/gamificacion/eventos/editar', [DirectivoGamificacionPresenter::class, 'actualizarEvento'], $rolesDir);
 $router->post('/directivo/gamificacion/niveles/editar', [DirectivoGamificacionPresenter::class, 'actualizarNivel'], $rolesDir);
+
+$router->get('/directivo/administradores', [DirectivoAdministradoresPresenter::class, 'index'], ['directivo']);
+$router->post('/directivo/administradores/crear', [DirectivoAdministradoresPresenter::class, 'crear'], ['directivo']);
+$router->post('/directivo/administradores/editar', [DirectivoAdministradoresPresenter::class, 'editar'], ['directivo']);
+$router->post('/directivo/administradores/estado', [DirectivoAdministradoresPresenter::class, 'cambiarEstado'], ['directivo']);
+$router->get('/directivo/administradores/exportar', [DirectivoAdministradoresPresenter::class, 'exportar'], ['directivo']);
+$router->get('/directivo/administradores/exportar-pdf', [DirectivoAdministradoresPresenter::class, 'exportarPdf'], ['directivo']);
+
+$router->get('/comunicados/adjunto/{id}', [DirectivoComunicadosPresenter::class, 'descargarAdjunto'], $todosRoles);
+
+$router->get('/directivo/bitacora', [DirectivoBitacoraPresenter::class, 'index'], ['directivo']);
+$router->get('/directivo/bitacora/exportar', [DirectivoBitacoraPresenter::class, 'exportar'], ['directivo']);
+$router->get('/directivo/bitacora/exportar-pdf', [DirectivoBitacoraPresenter::class, 'exportarPdf'], ['directivo']);
 
 $router->dispatch();

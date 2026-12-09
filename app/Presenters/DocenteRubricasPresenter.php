@@ -76,7 +76,7 @@ class DocenteRubricasPresenter
             $this->rubricasModel->crearRubrica($titulo, $descripcion, $criterios, $docenteId, Security::clientIp());
             $this->redirigir("Rúbrica \"{$titulo}\" creada y disponible para evaluación en aula.");
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo procesar la rúbrica analítica.'));
         }
     }
 
@@ -93,7 +93,7 @@ class DocenteRubricasPresenter
             $this->rubricasModel->desactivarRubrica($rubricaId, $docenteId, Security::clientIp());
             $this->redirigir('Rúbrica desactivada correctamente.');
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo procesar la rúbrica analítica.'));
         }
     }
 

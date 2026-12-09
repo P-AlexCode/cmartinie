@@ -234,15 +234,6 @@ class DirectivoReportesPresenter
         }
         return ['label' => 'Preformal', 'class' => 'preformal'];
     }
-
-    private function sanitizarCeldaCsv(string $valor): string
-    {
-        if ($valor !== '' && in_array($valor[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
-            return "'" . $valor;
-        }
-        return $valor;
-    }
-
     private function datosBaseLayout(string $paginaActiva, string $tituloPagina, string $tituloTopbar): array
     {
         $alertasTopbarRaw = $this->directivoModel->obtenerAlertasTopbar(5);

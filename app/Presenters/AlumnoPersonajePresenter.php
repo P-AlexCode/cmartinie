@@ -66,7 +66,7 @@ class AlumnoPersonajePresenter
             $nombre = AguilaAvatar::ESPECIES[$especie]['nombre'] ?? 'Águila';
             $this->redirigir("Has seleccionado tu {$nombre} correctamente.");
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo actualizar tu personaje Águila.'));
         }
     }
 
@@ -84,7 +84,7 @@ class AlumnoPersonajePresenter
             $nombreTraje = $this->personajeModel->elegirTrajeDeInsignia($alumnoId, $insigniaId, $trajeId, Security::clientIp());
             $this->redirigir("Elegiste \"{$nombreTraje}\". Se guardó en tu guardarropa y se equipó en tu águila.");
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo actualizar tu personaje Águila.'));
         }
     }
 
@@ -102,7 +102,7 @@ class AlumnoPersonajePresenter
             $this->personajeModel->equiparTraje($alumnoId, $ranura, $trajeId);
             $this->redirigir($trajeId > 0 ? 'Prenda equipada en tu águila.' : 'Prenda retirada de tu águila.');
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo actualizar tu personaje Águila.'));
         }
     }
 
@@ -119,7 +119,7 @@ class AlumnoPersonajePresenter
             $nombreIns = $this->personajeModel->reclamarInsigniaEvento($alumnoId, $eventoId, Security::clientIp());
             $this->redirigir("Desbloqueaste la insignia especial \"{$nombreIns}\". Ahora elige 1 de sus 3 trajes exclusivos.");
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo actualizar tu personaje Águila.'));
         }
     }
 

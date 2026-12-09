@@ -216,6 +216,8 @@ class DirectivoConfiguracionModel
             throw new RuntimeException('El archivo SQL no contiene instrucciones ejecutables.');
         }
 
+        $this->validarSentenciasSqlPermitidas($sentencias);
+
         $ejecutadas = 0;
         $this->db->exec('SET FOREIGN_KEY_CHECKS = 0');
         try {
@@ -243,6 +245,25 @@ class DirectivoConfiguracionModel
         }
 
         return $ejecutadas;
+    }
+
+    private function validarSentenciasSqlPermitidas(array $sentencias): void
+    {
+        $prefijosPermitidos = '/^(SET\s+|DROP\s+TABLE\s+IF\s+EXISTS\s+|CREATE\s+TABLE\s+|INSERT\s+(?:IGNORE\s+)?INTO\s+|ALTER\s+TABLE\s+|LOCK\s+TABLES\s+|UNLOCK\s+TABLES|START\s+TRANSACTION|COMMIT)/i';
+        $patronesBloqueados = '/\b(INTO\s+OUTFILE|INTO\s+DUMPFILE|LOAD_FILE\s*\(|LOAD\s+DATA|GRANT\s+|REVOKE\s+|CREATE\s+USER|ALTER\s+USER|DROP\s+USER|DROP\s+DATABASE|CREATE\s+DATABASE|CREATE\s+TRIGGER|CREATE\s+EVENT|CREATE\s+PROCEDURE|CREATE\s+FUNCTION|SHUTDOWN|INSTALL\s+PLUGIN)\b/i';
+
+        foreach ($sentencias as $idx => $sql) {
+            $limpia = ltrim($sql);
+            if ($limpia === '') {
+                continue;
+            }
+            if (!preg_match($prefijosPermitidos, $limpia)) {
+                throw new RuntimeException('Restauración bloqueada: el archivo contiene una instrucción SQL no permitida en la sentencia #' . ($idx + 1) . '.');
+            }
+            if (preg_match($patronesBloqueados, $limpia)) {
+                throw new RuntimeException('Restauración bloqueada por seguridad: se detectó un comando privilegiado prohibido en la sentencia #' . ($idx + 1) . '.');
+            }
+        }
     }
 
     private function dividirSentenciasSql(string $sql): array

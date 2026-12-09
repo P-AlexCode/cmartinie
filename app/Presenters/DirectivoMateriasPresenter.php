@@ -83,7 +83,7 @@ class DirectivoMateriasPresenter
             }
             $this->redirigir(null, 'No se pudo registrar la carrera.');
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo actualizar el catálogo de materias y carreras.'));
         }
     }
 
@@ -102,7 +102,7 @@ class DirectivoMateriasPresenter
             );
             $this->redirigir($nuevo === 1 ? 'Carrera reactivada en el catálogo.' : 'Carrera desactivada lógicamente.');
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo actualizar el catálogo de materias y carreras.'));
         }
     }
 
@@ -159,7 +159,7 @@ class DirectivoMateriasPresenter
             }
             $this->redirigir(null, 'No se pudo registrar la materia en la base de datos.');
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo actualizar el catálogo de materias y carreras.'));
         }
     }
 
@@ -219,7 +219,7 @@ class DirectivoMateriasPresenter
             );
             $this->redirigir($nuevo === 0 ? 'Materia dada de baja lógicamente.' : 'Materia reactivada correctamente.');
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo actualizar el catálogo de materias y carreras.'));
         }
     }
 
@@ -281,14 +281,6 @@ class DirectivoMateriasPresenter
             ];
         }
         return [$headers, $rows];
-    }
-
-    private function sanitizarCeldaCsv(string $valor): string
-    {
-        if ($valor !== '' && in_array($valor[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
-            return "'" . $valor;
-        }
-        return $valor;
     }
 
     private function redirigir(?string $exito = null, ?string $error = null): never

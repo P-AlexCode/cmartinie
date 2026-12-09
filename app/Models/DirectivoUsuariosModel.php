@@ -276,6 +276,24 @@ class DirectivoUsuariosModel
 
     public function editarUsuario(int $usuarioId, string $rolTipo, array $d, int $actorId, string $ip): void
     {
+        if (!in_array($rolTipo, ['alumno', 'docente', 'tutor'], true)) {
+            throw new RuntimeException('Tipo de usuario no permitido para esta operación.');
+        }
+
+        $stmtObj = $this->db->prepare(
+            "SELECT u.id, u.es_super_admin, r.clave AS rol_clave
+             FROM usuarios u
+             INNER JOIN roles r ON r.id = u.rol_id
+             WHERE u.id = :id AND u.eliminado_en IS NULL
+             LIMIT 1"
+        );
+        $stmtObj->execute([':id' => $usuarioId]);
+        $objetivo = $stmtObj->fetch();
+
+        if (!$objetivo || (int)$objetivo['es_super_admin'] === 1 || $objetivo['rol_clave'] !== $rolTipo) {
+            throw new RuntimeException('No tienes autorización para modificar la cuenta indicada.');
+        }
+
         try {
             $this->db->beginTransaction();
 
@@ -373,12 +391,9 @@ class DirectivoUsuariosModel
 
             if (!empty($d['nueva_password'])) {
                 $this->db->prepare(
-                    "UPDATE usuarios u
-                     INNER JOIN roles r ON r.id = u.rol_id
-                     SET u.password_hash = :hash, u.debe_cambiar_password = 1
-                     WHERE u.id = :id
-                       AND r.clave IN ('alumno', 'docente', 'tutor')
-                       AND u.eliminado_en IS NULL"
+                    "UPDATE usuarios
+                     SET password_hash = :hash, debe_cambiar_password = 1
+                     WHERE id = :id AND es_super_admin = 0 AND eliminado_en IS NULL"
                 )->execute([
                     ':hash' => Security::hashPassword((string)$d['nueva_password']),
                     ':id'   => $usuarioId,
@@ -402,17 +417,36 @@ class DirectivoUsuariosModel
 
     public function alternarEstadoUsuario(int $usuarioId, int $actorId, string $ip): int
     {
-        $stmt = $this->db->prepare("SELECT activo FROM usuarios WHERE id = :id AND eliminado_en IS NULL LIMIT 1");
-        $stmt->execute([':id' => $usuarioId]);
-        $actual = $stmt->fetchColumn();
+        if ($usuarioId === $actorId) {
+            throw new RuntimeException('No puedes desactivar tu propia cuenta.');
+        }
 
-        if ($actual === false) {
+        $stmt = $this->db->prepare(
+            "SELECT u.activo, u.es_super_admin, r.clave AS rol_clave
+             FROM usuarios u
+             INNER JOIN roles r ON r.id = u.rol_id
+             WHERE u.id = :id AND u.eliminado_en IS NULL
+             LIMIT 1"
+        );
+        $stmt->execute([':id' => $usuarioId]);
+        $row = $stmt->fetch();
+
+        if (!$row) {
             throw new RuntimeException('El usuario especificado no existe.');
         }
 
-        $nuevoEstado = ((int)$actual === 1) ? 0 : 1;
-        $this->db->prepare("UPDATE usuarios SET activo = :est WHERE id = :id")
+        if ((int)$row['es_super_admin'] === 1 || !in_array($row['rol_clave'], ['alumno', 'docente', 'tutor'], true)) {
+            throw new RuntimeException('No tienes autorización para cambiar el estado de esta cuenta.');
+        }
+
+        $nuevoEstado = ((int)$row['activo'] === 1) ? 0 : 1;
+        $this->db->prepare("UPDATE usuarios SET activo = :est WHERE id = :id AND es_super_admin = 0")
                  ->execute([':est' => $nuevoEstado, ':id' => $usuarioId]);
+
+        if ($nuevoEstado === 0) {
+            $this->db->prepare("UPDATE sesiones_recordadas SET activo = 0 WHERE usuario_id = :id")
+                     ->execute([':id' => $usuarioId]);
+        }
 
         $evento = $nuevoEstado === 0 ? 'baja_logica_usuario' : 'reactivar_usuario';
         $this->registrarBitacora($actorId, $evento, 'usuarios', $usuarioId, $ip);
@@ -422,7 +456,10 @@ class DirectivoUsuariosModel
 
     public function bajaMasivaUsuarios(array $ids, int $actorId, string $ip): int
     {
-        $idsLimpios = array_values(array_unique(array_filter(array_map('intval', $ids), fn($id) => $id > 0)));
+        $idsLimpios = array_values(array_unique(array_filter(
+            array_map('intval', $ids),
+            fn($id) => $id > 0 && $id !== $actorId
+        )));
         if (empty($idsLimpios)) {
             return 0;
         }
@@ -434,14 +471,17 @@ class DirectivoUsuariosModel
                  INNER JOIN roles r ON r.id = u.rol_id
                  SET u.activo = 0
                  WHERE u.id = :id
+                   AND u.es_super_admin = 0
                    AND r.clave IN ('alumno', 'docente', 'tutor')
                    AND u.eliminado_en IS NULL"
             );
+            $stmtRev = $this->db->prepare("UPDATE sesiones_recordadas SET activo = 0 WHERE usuario_id = :id");
 
             $afectados = 0;
             foreach ($idsLimpios as $id) {
                 $stmt->execute([':id' => $id]);
                 if ($stmt->rowCount() > 0) {
+                    $stmtRev->execute([':id' => $id]);
                     $afectados++;
                     $this->registrarBitacora($actorId, 'baja_masiva_usuario', 'usuarios', $id, $ip);
                 }

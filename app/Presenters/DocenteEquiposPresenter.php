@@ -101,7 +101,7 @@ class DocenteEquiposPresenter
             $this->equiposModel->crearEquipo($materiaId, $proyectoId, $nombre, $miembros, $liderId, $docenteId, Security::clientIp());
             $this->redirigir($materiaId, $proyectoId, "Equipo \"{$nombre}\" conformado correctamente.");
         } catch (Throwable $e) {
-            $this->redirigir($materiaId, $proyectoId, null, $e->getMessage());
+            Security::mensajeSeguro($e, __METHOD__, 'No se pudo crear el equipo.');
         }
     }
 
@@ -122,10 +122,13 @@ class DocenteEquiposPresenter
         }
 
         try {
-            $this->equiposModel->agregarMiembro($equipoId, $alumnoId, $docenteId, Security::clientIp());
+            $this->equiposModel->agregarMiembro($materiaId, $equipoId, $alumnoId, $docenteId, Security::clientIp());
             $this->redirigir($materiaId, $proyectoId, 'Integrante agregado al equipo.');
-        } catch (Throwable $e) {
+        } catch (\RuntimeException $e) {
             $this->redirigir($materiaId, $proyectoId, null, $e->getMessage());
+        } catch (Throwable $e) {
+            Security::logError('DocenteEquiposPresenter::agregarMiembro', $e);
+            $this->redirigir($materiaId, $proyectoId, null, 'No se pudo agregar el integrante.');
         }
     }
 
@@ -145,8 +148,15 @@ class DocenteEquiposPresenter
             $this->redirigir($materiaId, $proyectoId, null, 'Sin permisos sobre esta clase.');
         }
 
-        $this->equiposModel->quitarMiembro($equipoId, $alumnoId, $docenteId, Security::clientIp());
-        $this->redirigir($materiaId, $proyectoId, 'Integrante retirado del equipo.');
+        try {
+            $this->equiposModel->quitarMiembro($materiaId, $equipoId, $alumnoId, $docenteId, Security::clientIp());
+            $this->redirigir($materiaId, $proyectoId, 'Integrante retirado del equipo.');
+        } catch (\RuntimeException $e) {
+            $this->redirigir($materiaId, $proyectoId, null, $e->getMessage());
+        } catch (Throwable $e) {
+            Security::logError('DocenteEquiposPresenter::quitarMiembro', $e);
+            $this->redirigir($materiaId, $proyectoId, null, 'No se pudo retirar al integrante.');
+        }
     }
 
     public function designarLider(): void
@@ -165,8 +175,15 @@ class DocenteEquiposPresenter
             $this->redirigir($materiaId, $proyectoId, null, 'Sin permisos sobre esta clase.');
         }
 
-        $this->equiposModel->designarLider($equipoId, $alumnoId, $docenteId, Security::clientIp());
-        $this->redirigir($materiaId, $proyectoId, 'Líder de equipo actualizado correctamente.');
+        try {
+            $this->equiposModel->designarLider($materiaId, $equipoId, $alumnoId, $docenteId, Security::clientIp());
+            $this->redirigir($materiaId, $proyectoId, 'Líder de equipo actualizado correctamente.');
+        } catch (\RuntimeException $e) {
+            $this->redirigir($materiaId, $proyectoId, null, $e->getMessage());
+        } catch (Throwable $e) {
+            Security::logError('DocenteEquiposPresenter::designarLider', $e);
+            $this->redirigir($materiaId, $proyectoId, null, 'No se pudo actualizar el líder del equipo.');
+        }
     }
 
     public function desactivar(): void
@@ -184,8 +201,15 @@ class DocenteEquiposPresenter
             $this->redirigir($materiaId, $proyectoId, null, 'Sin permisos sobre esta clase.');
         }
 
-        $this->equiposModel->desactivarEquipo($equipoId, $docenteId, Security::clientIp());
-        $this->redirigir($materiaId, $proyectoId, 'Equipo desactivado correctamente.');
+        try {
+            $this->equiposModel->desactivarEquipo($materiaId, $equipoId, $docenteId, Security::clientIp());
+            $this->redirigir($materiaId, $proyectoId, 'Equipo desactivado correctamente.');
+        } catch (\RuntimeException $e) {
+            $this->redirigir($materiaId, $proyectoId, null, $e->getMessage());
+        } catch (Throwable $e) {
+            Security::logError('DocenteEquiposPresenter::desactivar', $e);
+            $this->redirigir($materiaId, $proyectoId, null, 'No se pudo desactivar el equipo.');
+        }
     }
 
     private function redirigir(int $materiaId, int $proyectoId, ?string $exito = null, ?string $error = null): never

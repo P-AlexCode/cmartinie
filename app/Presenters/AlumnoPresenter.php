@@ -25,16 +25,20 @@ class AlumnoPresenter
         $perfil   = $this->model->obtenerPerfilGamificado($alumnoId);
         $clases   = $base['clasesMenu'];
 
-        $totalHitos     = 0;
-        $hitosAprobados = 0;
-        $proyectosAct   = 0;
+        $totalHitos         = 0;
+        $hitosAprobados     = 0;
+        $proyectosUnicosAct = [];
+        $pesoTotalSum       = 0.0;
+        $pesoAprobSum       = 0.0;
 
         foreach ($clases as &$cl) {
             if (!empty($cl['proyecto_actual_id']) && $cl['proyecto_estado'] !== 'concluido') {
-                $proyectosAct++;
+                $proyectosUnicosAct[(int)$cl['proyecto_actual_id']] = true;
             }
             $totalHitos     += (int)$cl['total_hitos'];
             $hitosAprobados += (int)$cl['hitos_aprobados'];
+            $pesoTotalSum   += (float)($cl['peso_total_materia'] ?? 0);
+            $pesoAprobSum   += (float)($cl['peso_aprobado_materia'] ?? 0);
 
             $dom = $this->formatearDominio($cl['ultimo_dominio']);
             $cl['dominio_label'] = $cl['ultimo_dominio'] ? $dom['label'] : 'Al Corriente';
@@ -42,8 +46,14 @@ class AlumnoPresenter
         }
         unset($cl);
 
-        $progresoGeneral = $totalHitos > 0 ? min(100, (int)round(($hitosAprobados / $totalHitos) * 100)) : 0;
-        $retroReciente   = $this->model->obtenerRetroalimentacionReciente($alumnoId);
+        $proyectosAct = count($proyectosUnicosAct);
+        if ($pesoTotalSum > 0) {
+            $progresoGeneral = min(100, (int)round(($pesoAprobSum / $pesoTotalSum) * 100));
+        } else {
+            $progresoGeneral = $totalHitos > 0 ? min(100, (int)round(($hitosAprobados / $totalHitos) * 100)) : 0;
+        }
+
+        $retroReciente = $this->model->obtenerRetroalimentacionReciente($alumnoId);
         if ($retroReciente !== null) {
             $domR = $this->formatearDominio($retroReciente['nivel_dominio']);
             $retroReciente['dominio_label'] = $domR['label'];
@@ -51,7 +61,7 @@ class AlumnoPresenter
         }
 
         $tareasUrgentes  = $this->model->obtenerTareasUrgentesAlumno($alumnoId, $cicloId, 5);
-        $equiposAlumno = $this->model->obtenerEquiposAlumno($alumnoId, $cicloId);
+        $equiposAlumno   = $this->model->obtenerEquiposAlumno($alumnoId, $cicloId);
         $personajeModel  = new AlumnoPersonajeModel();
         $estadoAguila    = $personajeModel->obtenerEstadoPersonaje($alumnoId);
         $pendientesTraje = $personajeModel->contarPendientesElegir($alumnoId);
@@ -67,7 +77,7 @@ class AlumnoPresenter
             'tareasUrgentes'  => $tareasUrgentes,
             'estadoAguila'    => $estadoAguila,
             'pendientesTraje' => $pendientesTraje,
-            'equiposAlumno' => $equiposAlumno,
+            'equiposAlumno'   => $equiposAlumno,
         ]), 'alumno');
     }
 
@@ -113,7 +123,7 @@ class AlumnoPresenter
             $proyectos[] = $p;
         }
 
-        $proyectoSelId = isset($_GET['proyecto']) ? (int)$_GET['proyecto'] : (int)($clase['proyecto_actual_id'] ?? 0);
+        $proyectoSelId  = isset($_GET['proyecto']) ? (int)$_GET['proyecto'] : (int)($clase['proyecto_actual_id'] ?? 0);
         $proyectoActivo = null;
         foreach ($proyectos as $p) {
             if ((int)$p['id'] === $proyectoSelId) {
@@ -162,10 +172,13 @@ class AlumnoPresenter
             $p['dominio_class'] = $dom['class'];
 
             foreach ($p['hitos'] as &$h) {
-                $domH = $this->formatearDominio($h['nivel_dominio']);
-                $h['dominio_label'] = $domH['label'];
-                $h['dominio_class'] = $domH['class'];
-                $h['evaluado_fmt']  = !empty($h['evaluado_en']) ? $this->formatearFechaCorta($h['evaluado_en']) : null;
+                foreach ($h['evaluaciones'] as &$ev) {
+                    $domEv = $this->formatearDominio($ev['nivel_dominio']);
+                    $ev['dominio_label'] = $domEv['label'];
+                    $ev['dominio_class'] = $domEv['class'];
+                    $ev['evaluado_fmt']  = !empty($ev['evaluado_en']) ? $this->formatearFechaCorta($ev['evaluado_en']) : null;
+                }
+                unset($ev);
             }
             unset($h);
             $proyectos[] = $p;
@@ -192,20 +205,6 @@ class AlumnoPresenter
         }
         header('Location: ' . $redirect);
         exit;
-    }
-
-    public function historial(): void      { $this->renderPendiente('historial', 'HISTORIAL DE EVALUACIÓN'); }
-    public function insignias(): void      { $this->renderPendiente('insignias', 'VITRINA DE RECOMPENSAS'); }
-    public function notificaciones(): void { $this->renderPendiente('notificaciones', 'CENTRO DE NOTIFICACIONES'); }
-    public function configuracion(): void  { $this->renderPendiente('configuracion', 'CONFIGURACIÓN DE CUENTA'); }
-
-    private function renderPendiente(string $paginaActiva, string $tituloTopbar): void
-    {
-        $alumnoId = (int)($_SESSION['usuario']['id'] ?? 0);
-        $base     = $this->datosBaseLayout($alumnoId, $paginaActiva, $tituloTopbar . ' - Colegio Martinie', $tituloTopbar);
-        $contenido = '<div class="content-pad"><div class="card"><h3 style="margin-bottom:8px;">Módulo en integración</h3><p style="font-size:14px;color:var(--text-muted);">Esta vista se conectará en la Parte 2 del módulo Alumno.</p></div></div>';
-        extract($base, EXTR_SKIP);
-        require dirname(__DIR__) . '/Views/layouts/alumno.php';
     }
 
     private function cicloActualId(array $config): ?int

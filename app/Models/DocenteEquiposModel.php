@@ -133,8 +133,25 @@ class DocenteEquiposModel
             throw new RuntimeException('Selecciona al menos un estudiante para conformar el equipo.');
         }
 
-        if ($liderId <= 0 || !in_array($liderId, $idsLimpios, true)) {
-            $liderId = $idsLimpios[0];
+        // Validar que todos los alumnos seleccionados esten inscritos en esta clase
+        $ph = implode(',', array_fill(0, count($idsLimpios), '?'));
+        $stmtVal = $this->db->prepare(
+            "SELECT ic.alumno_id
+             FROM inscripciones_clase ic
+             INNER JOIN usuarios u ON u.id = ic.alumno_id AND u.activo = 1 AND u.eliminado_en IS NULL
+             WHERE ic.materia_grupo_id = ?
+               AND ic.activo = 1
+               AND ic.alumno_id IN ({$ph})"
+        );
+        $stmtVal->execute(array_merge([$materiaGrupoId], $idsLimpios));
+        $idsInscritos = array_map('intval', $stmtVal->fetchAll(PDO::FETCH_COLUMN));
+
+        if (count($idsInscritos) !== count($idsLimpios)) {
+            throw new RuntimeException('Uno o más estudiantes seleccionados no están inscritos en esta clase.');
+        }
+
+        if ($liderId <= 0 || !in_array($liderId, $idsInscritos, true)) {
+            $liderId = $idsInscritos[0];
         }
 
         try {
@@ -166,7 +183,7 @@ class DocenteEquiposModel
                  ON DUPLICATE KEY UPDATE es_lider = VALUES(es_lider), activo = 1"
             );
 
-            foreach ($idsLimpios as $alId) {
+            foreach ($idsInscritos as $alId) {
                 $stmtDesactOtro->execute([':al' => $alId, ':mg' => $materiaGrupoId, ':pid' => $proyectoId]);
                 $stmtInsM->execute([
                     ':eid' => $equipoId,
@@ -188,11 +205,15 @@ class DocenteEquiposModel
         }
     }
 
-    public function agregarMiembro(int $equipoId, int $alumnoId, int $docenteId, string $ip): void
+    public function agregarMiembro(int $materiaGrupoId, int $equipoId, int $alumnoId, int $docenteId, string $ip): void
     {
-        $eq = $this->obtenerEquipoActivo($equipoId);
+        $eq = $this->obtenerEquipoActivoDeClase($equipoId, $materiaGrupoId);
         if (!$eq) {
-            throw new RuntimeException('El equipo no existe o fue desactivado.');
+            throw new RuntimeException('El equipo no pertenece a esta clase o fue desactivado.');
+        }
+
+        if (!$this->estaAlumnoInscritoEnClase($alumnoId, $materiaGrupoId)) {
+            throw new RuntimeException('El estudiante seleccionado no está inscrito en esta clase.');
         }
 
         try {
@@ -208,7 +229,7 @@ class DocenteEquiposModel
                    AND em.activo = 1"
             )->execute([
                 ':al'  => $alumnoId,
-                ':mg'  => (int)$eq['materia_grupo_id'],
+                ':mg'  => $materiaGrupoId,
                 ':pid' => (int)$eq['proyecto_id'],
             ]);
 
@@ -231,8 +252,12 @@ class DocenteEquiposModel
         }
     }
 
-    public function quitarMiembro(int $equipoId, int $alumnoId, int $docenteId, string $ip): void
+    public function quitarMiembro(int $materiaGrupoId, int $equipoId, int $alumnoId, int $docenteId, string $ip): void
     {
+        if (!$this->obtenerEquipoActivoDeClase($equipoId, $materiaGrupoId)) {
+            throw new RuntimeException('El equipo no pertenece a esta clase.');
+        }
+
         $this->db->prepare(
             "UPDATE equipo_miembros SET activo = 0, es_lider = 0
              WHERE equipo_id = :eid AND alumno_id = :al"
@@ -241,8 +266,20 @@ class DocenteEquiposModel
         $this->registrarBitacora($docenteId, 'quitar_miembro_equipo', 'equipos', $equipoId, $ip);
     }
 
-    public function designarLider(int $equipoId, int $alumnoId, int $docenteId, string $ip): void
+    public function designarLider(int $materiaGrupoId, int $equipoId, int $alumnoId, int $docenteId, string $ip): void
     {
+        if (!$this->obtenerEquipoActivoDeClase($equipoId, $materiaGrupoId)) {
+            throw new RuntimeException('El equipo no pertenece a esta clase.');
+        }
+
+        $stmtChk = $this->db->prepare(
+            "SELECT COUNT(*) FROM equipo_miembros WHERE equipo_id = :eid AND alumno_id = :al AND activo = 1"
+        );
+        $stmtChk->execute([':eid' => $equipoId, ':al' => $alumnoId]);
+        if ((int)$stmtChk->fetchColumn() === 0) {
+            throw new RuntimeException('El estudiante indicado no es integrante activo de este equipo.');
+        }
+
         try {
             $this->db->beginTransaction();
 
@@ -265,14 +302,18 @@ class DocenteEquiposModel
         }
     }
 
-    public function desactivarEquipo(int $equipoId, int $docenteId, string $ip): void
+    public function desactivarEquipo(int $materiaGrupoId, int $equipoId, int $docenteId, string $ip): void
     {
+        if (!$this->obtenerEquipoActivoDeClase($equipoId, $materiaGrupoId)) {
+            throw new RuntimeException('El equipo no pertenece a esta clase.');
+        }
+
         try {
             $this->db->beginTransaction();
 
             $this->db->prepare(
-                "UPDATE equipos SET activo = 0, eliminado_en = NOW() WHERE id = :eid"
-            )->execute([':eid' => $equipoId]);
+                "UPDATE equipos SET activo = 0, eliminado_en = NOW() WHERE id = :eid AND materia_grupo_id = :mg"
+            )->execute([':eid' => $equipoId, ':mg' => $materiaGrupoId]);
 
             $this->db->prepare(
                 "UPDATE equipo_miembros SET activo = 0, es_lider = 0 WHERE equipo_id = :eid"
@@ -288,17 +329,29 @@ class DocenteEquiposModel
         }
     }
 
-    private function obtenerEquipoActivo(int $equipoId): ?array
+    private function obtenerEquipoActivoDeClase(int $equipoId, int $materiaGrupoId): ?array
     {
         $stmt = $this->db->prepare(
             "SELECT id, proyecto_id, materia_grupo_id, nombre
              FROM equipos
-             WHERE id = :eid AND activo = 1 AND eliminado_en IS NULL
+             WHERE id = :eid AND materia_grupo_id = :mg AND activo = 1 AND eliminado_en IS NULL
              LIMIT 1"
         );
-        $stmt->execute([':eid' => $equipoId]);
+        $stmt->execute([':eid' => $equipoId, ':mg' => $materiaGrupoId]);
         $row = $stmt->fetch();
         return $row ?: null;
+    }
+
+    private function estaAlumnoInscritoEnClase(int $alumnoId, int $materiaGrupoId): bool
+    {
+        $stmt = $this->db->prepare(
+            "SELECT COUNT(*)
+             FROM inscripciones_clase ic
+             INNER JOIN usuarios u ON u.id = ic.alumno_id AND u.activo = 1 AND u.eliminado_en IS NULL
+             WHERE ic.materia_grupo_id = :mg AND ic.alumno_id = :al AND ic.activo = 1"
+        );
+        $stmt->execute([':mg' => $materiaGrupoId, ':al' => $alumnoId]);
+        return (int)$stmt->fetchColumn() > 0;
     }
 
     private function otorgarInsigniaLiderSiAplica(int $alumnoId): void

@@ -23,7 +23,7 @@ class AuthModel
 
         if ($rolTab === 'alumno') {
             $sql = "SELECT u.id, u.nombre, u.apellidos, u.correo, u.password_hash, u.foto_url, u.activo,
-                           u.tema_oscuro, u.debe_cambiar_password,
+                           u.tema_oscuro, u.debe_cambiar_password, u.es_super_admin,
                            r.clave AS rol_clave, r.nombre AS rol_nombre,
                            pa.matricula AS identificador_visible
                     FROM usuarios u
@@ -44,7 +44,7 @@ class AuthModel
             $sinGuion    = strtoupper(str_replace(['-', ' '], '', $idLimpio));
 
             $sql = "SELECT u.id, u.nombre, u.apellidos, u.correo, u.password_hash, u.foto_url, u.activo,
-                           u.tema_oscuro, u.debe_cambiar_password,
+                           u.tema_oscuro, u.debe_cambiar_password, u.es_super_admin,
                            r.clave AS rol_clave, r.nombre AS rol_nombre,
                            pd.clave_empleado AS identificador_visible, pd.titulo_academico
                     FROM usuarios u
@@ -69,7 +69,7 @@ class AuthModel
 
         if ($rolTab === 'directivo') {
             $sql = "SELECT u.id, u.nombre, u.apellidos, u.correo, u.username, u.password_hash, u.foto_url, u.activo,
-                           u.tema_oscuro, u.debe_cambiar_password,
+                           u.tema_oscuro, u.debe_cambiar_password, u.es_super_admin,
                            r.clave AS rol_clave, r.nombre AS rol_nombre,
                            COALESCE(NULLIF(u.username, ''), u.correo) AS identificador_visible
                     FROM usuarios u
@@ -92,7 +92,7 @@ class AuthModel
             $sinGuion    = strtoupper(str_replace(['-', ' '], '', $idLimpio));
 
             $sql = "SELECT DISTINCT u.id, u.nombre, u.apellidos, u.correo, u.password_hash, u.foto_url, u.activo,
-                           u.tema_oscuro, u.debe_cambiar_password,
+                           u.tema_oscuro, u.debe_cambiar_password, u.es_super_admin,
                            r.clave AS rol_clave, r.nombre AS rol_nombre,
                            pt.folio_familiar AS identificador_visible
                     FROM usuarios u
@@ -137,7 +137,7 @@ class AuthModel
         $stmt = $this->db->prepare(
             "SELECT sr.id AS sesion_id, sr.usuario_id, sr.validator_hash,
                     u.nombre, u.apellidos, u.correo, u.username, u.foto_url,
-                    u.tema_oscuro, u.debe_cambiar_password,
+                    u.tema_oscuro, u.debe_cambiar_password, u.es_super_admin,
                     r.clave AS rol_clave, r.nombre AS rol_nombre,
                     pd.titulo_academico, pd.clave_empleado,
                     pa.matricula, pt.folio_familiar
@@ -196,6 +196,7 @@ class AuthModel
                 'rol_clave'             => $row['rol_clave'],
                 'rol_nombre'            => $row['rol_nombre'],
                 'identificador'         => $identificador,
+                'es_super_admin'        => (int)($row['es_super_admin'] ?? 0) === 1,
                 'tema_oscuro'           => (int)$row['tema_oscuro'] === 1,
                 'debe_cambiar_password' => (int)$row['debe_cambiar_password'] === 1,
             ],
@@ -213,6 +214,8 @@ class AuthModel
             ':hash' => Security::hashPassword($nuevaPassword),
             ':uid'  => $usuarioId,
         ]);
+
+        $this->revocarTokensUsuario($usuarioId);
 
         $this->db->prepare(
             "INSERT INTO bitacora_actividad (usuario_id, evento, entidad, entidad_id, ip_address)
@@ -353,16 +356,25 @@ class AuthModel
 
     public function estaBloqueado(string $identificador, string $ip): bool
     {
-        $sql = "SELECT COUNT(*) FROM intentos_login
-                WHERE (identificador = :id OR ip_address = :ip)
-                  AND exitoso = 0
-                  AND creado_en >= (NOW() - INTERVAL 15 MINUTE)";
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute([
-            ':id' => mb_strtolower(trim($identificador)),
-            ':ip' => $ip,
-        ]);
-        return (int)$stmt->fetchColumn() >= 5;
+        $stmtId = $this->db->prepare(
+            "SELECT COUNT(*) FROM intentos_login
+             WHERE identificador = :id
+               AND exitoso = 0
+               AND creado_en >= (NOW() - INTERVAL 15 MINUTE)"
+        );
+        $stmtId->execute([':id' => mb_strtolower(trim($identificador))]);
+        if ((int)$stmtId->fetchColumn() >= 5) {
+            return true;
+        }
+
+        $stmtIp = $this->db->prepare(
+            "SELECT COUNT(*) FROM intentos_login
+             WHERE ip_address = :ip
+               AND exitoso = 0
+               AND creado_en >= (NOW() - INTERVAL 15 MINUTE)"
+        );
+        $stmtIp->execute([':ip' => $ip]);
+        return (int)$stmtIp->fetchColumn() >= 30;
     }
 
     public function registrarIntento(string $rolTab, string $identificador, string $ip, bool $exitoso): void

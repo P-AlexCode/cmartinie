@@ -68,7 +68,7 @@ class DirectivoGamificacionPresenter
                 : 'Solicitud de canje marcada como rechazada.';
             $this->redirigir('canjes', $msg);
         } catch (Throwable $e) {
-            $this->redirigir('canjes', null, $e->getMessage());
+            $this->redirigir($tab, null, Security::mensajeSeguro($e, __METHOD__, 'No se pudieron guardar los cambios de gamificación.'));
         }
     }
 
@@ -103,7 +103,7 @@ class DirectivoGamificacionPresenter
 
             $this->redirigir('insignias', "Reglas de la insignia \"{$nombre}\" actualizadas correctamente.");
         } catch (Throwable $e) {
-            $this->redirigir('insignias', null, $e->getMessage());
+            $this->redirigir($tab, null, Security::mensajeSeguro($e, __METHOD__, 'No se pudieron guardar los cambios de gamificación.'));
         }
     }
 
@@ -120,7 +120,7 @@ class DirectivoGamificacionPresenter
             $nuevo = $this->gamModel->alternarEstadoInsignia($id, $actorId, Security::clientIp());
             $this->redirigir('insignias', $nuevo === 1 ? 'Insignia reactivada.' : 'Insignia desactivada.');
         } catch (Throwable $e) {
-            $this->redirigir('insignias', null, $e->getMessage());
+            $this->redirigir($tab, null, Security::mensajeSeguro($e, __METHOD__, 'No se pudieron guardar los cambios de gamificación.'));
         }
     }
 
@@ -153,7 +153,7 @@ class DirectivoGamificacionPresenter
 
             $this->redirigir('eventos', "Evento \"{$nombre}\" actualizado correctamente.");
         } catch (Throwable $e) {
-            $this->redirigir('eventos', null, $e->getMessage());
+            $this->redirigir($tab, null, Security::mensajeSeguro($e, __METHOD__, 'No se pudieron guardar los cambios de gamificación.'));
         }
     }
 
@@ -176,7 +176,7 @@ class DirectivoGamificacionPresenter
             $this->gamModel->actualizarNivel($id, $titulo, $xpMin, $actorId, Security::clientIp());
             $this->redirigir('niveles', 'Nivel de gamificación actualizado correctamente.');
         } catch (Throwable $e) {
-            $this->redirigir('niveles', null, $e->getMessage());
+            $this->redirigir($tab, null, Security::mensajeSeguro($e, __METHOD__, 'No se pudieron guardar los cambios de gamificación.'));
         }
     }
 

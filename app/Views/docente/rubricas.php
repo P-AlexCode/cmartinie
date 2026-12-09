@@ -127,26 +127,85 @@ use App\Core\Security;
         box.className = 'rubrica-crit-box';
         box.style.cssText = 'padding: 16px; border-radius: 14px; background: var(--bg-body); border: 1px solid var(--border);';
 
-        box.innerHTML = `
-            <div style="display: grid; grid-template-columns: 2fr 140px auto; gap: 10px; align-items: end; margin-bottom: 12px;">
-                <div class="form-group" style="margin: 0;">
-                    <label>Nombre del Criterio *</label>
-                    <input type="text" class="form-input" name="crit_nombre[]" value="${nombre}" placeholder="Ej. Análisis del problema y fundamentación" required>
-                </div>
-                <div class="form-group" style="margin: 0;">
-                    <label>Peso (%) *</label>
-                    <input type="number" class="form-input crit-peso-input" name="crit_peso[]" min="1" max="100" step="0.5" value="${peso}" oninput="recalcularSumaRubrica()" required>
-                </div>
-                <button type="button" class="btn-secondary" style="padding: 9px 12px; color: var(--danger);" onclick="this.closest('.rubrica-crit-box').remove(); recalcularSumaRubrica();">Quitar</button>
-            </div>
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px;">
-                <div><label style="font-size: 11px; color: var(--text-muted); font-weight: 700;">Estratégico (100)</label><input type="text" class="form-input" name="desc_estrategico[]" placeholder="Descriptor sobresaliente..." style="font-size: 12px; padding: 8px 10px;"></div>
-                <div><label style="font-size: 11px; color: var(--text-muted); font-weight: 700;">Autónomo (90)</label><input type="text" class="form-input" name="desc_autonomo[]" placeholder="Descriptor autónomo..." style="font-size: 12px; padding: 8px 10px;"></div>
-                <div><label style="font-size: 11px; color: var(--text-muted); font-weight: 700;">Resolutivo (80)</label><input type="text" class="form-input" name="desc_resolutivo[]" placeholder="Descriptor adecuado..." style="font-size: 12px; padding: 8px 10px;"></div>
-                <div><label style="font-size: 11px; color: var(--text-muted); font-weight: 700;">Receptivo (70)</label><input type="text" class="form-input" name="desc_receptivo[]" placeholder="Descriptor básico..." style="font-size: 12px; padding: 8px 10px;"></div>
-                <div><label style="font-size: 11px; color: var(--text-muted); font-weight: 700;">Preformal (50)</label><input type="text" class="form-input" name="desc_preformal[]" placeholder="Descriptor insuficiente..." style="font-size: 12px; padding: 8px 10px;"></div>
-            </div>
-        `;
+        const topGrid = document.createElement('div');
+        topGrid.style.cssText = 'display: grid; grid-template-columns: 2fr 140px auto; gap: 10px; align-items: end; margin-bottom: 12px;';
+
+        const grpNom = document.createElement('div');
+        grpNom.className = 'form-group';
+        grpNom.style.margin = '0';
+        const lblNom = document.createElement('label');
+        lblNom.textContent = 'Nombre del Criterio *';
+        const inpNom = document.createElement('input');
+        inpNom.type = 'text';
+        inpNom.className = 'form-input';
+        inpNom.name = 'crit_nombre[]';
+        inpNom.value = String(nombre);
+        inpNom.placeholder = 'Ej. Análisis del problema y fundamentación';
+        inpNom.required = true;
+        grpNom.appendChild(lblNom);
+        grpNom.appendChild(inpNom);
+
+        const grpPeso = document.createElement('div');
+        grpPeso.className = 'form-group';
+        grpPeso.style.margin = '0';
+        const lblPeso = document.createElement('label');
+        lblPeso.textContent = 'Peso (%) *';
+        const inpPeso = document.createElement('input');
+        inpPeso.type = 'number';
+        inpPeso.className = 'form-input crit-peso-input';
+        inpPeso.name = 'crit_peso[]';
+        inpPeso.min = '1';
+        inpPeso.max = '100';
+        inpPeso.step = '0.5';
+        inpPeso.value = String(peso);
+        inpPeso.required = true;
+        inpPeso.addEventListener('input', recalcularSumaRubrica);
+        grpPeso.appendChild(lblPeso);
+        grpPeso.appendChild(inpPeso);
+
+        const btnQuitar = document.createElement('button');
+        btnQuitar.type = 'button';
+        btnQuitar.className = 'btn-secondary';
+        btnQuitar.style.cssText = 'padding: 9px 12px; color: var(--danger);';
+        btnQuitar.textContent = 'Quitar';
+        btnQuitar.addEventListener('click', () => {
+            box.remove();
+            recalcularSumaRubrica();
+        });
+
+        topGrid.appendChild(grpNom);
+        topGrid.appendChild(grpPeso);
+        topGrid.appendChild(btnQuitar);
+
+        const descGrid = document.createElement('div');
+        descGrid.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px;';
+
+        const nivelesDesc = [
+            ['Estratégico (100)', 'desc_estrategico[]', 'Descriptor sobresaliente...'],
+            ['Autónomo (90)',     'desc_autonomo[]',    'Descriptor autónomo...'],
+            ['Resolutivo (80)',   'desc_resolutivo[]',  'Descriptor adecuado...'],
+            ['Receptivo (70)',    'desc_receptivo[]',   'Descriptor básico...'],
+            ['Preformal (50)',    'desc_preformal[]',   'Descriptor insuficiente...'],
+        ];
+
+        nivelesDesc.forEach(([etiqueta, campoName, ph]) => {
+            const col = document.createElement('div');
+            const lbl = document.createElement('label');
+            lbl.style.cssText = 'font-size: 11px; color: var(--text-muted); font-weight: 700;';
+            lbl.textContent = etiqueta;
+            const inp = document.createElement('input');
+            inp.type = 'text';
+            inp.className = 'form-input';
+            inp.name = campoName;
+            inp.placeholder = ph;
+            inp.style.cssText = 'font-size: 12px; padding: 8px 10px;';
+            col.appendChild(lbl);
+            col.appendChild(inp);
+            descGrid.appendChild(col);
+        });
+
+        box.appendChild(topGrid);
+        box.appendChild(descGrid);
         cont.appendChild(box);
         recalcularSumaRubrica();
     }
@@ -159,6 +218,10 @@ use App\Core\Security;
         const badge = document.getElementById('rubricaTotalPeso');
         badge.textContent = `Suma de pesos: ${total.toFixed(1).replace(/\.0$/, '')}%`;
         badge.className = 'badge ' + (Math.abs(total - 100) < 0.01 ? 'estrategico' : 'correcciones');
+        const errBox = document.getElementById('rubricaPesoError');
+        if (errBox && Math.abs(total - 100) < 0.01) {
+            errBox.style.display = 'none';
+        }
     }
 
     function validarSumaRubrica() {
@@ -167,7 +230,18 @@ use App\Core\Security;
             total += parseFloat(inp.value) || 0;
         });
         if (Math.abs(total - 100) > 0.01) {
-            alert(`La suma de pesos de los criterios debe ser exactamente 100% (actual: ${total}%).`);
+            let errBox = document.getElementById('rubricaPesoError');
+            if (!errBox) {
+                errBox = document.createElement('div');
+                errBox.id = 'rubricaPesoError';
+                errBox.className = 'flash-banner error';
+                errBox.setAttribute('role', 'alert');
+                errBox.style.marginBottom = '14px';
+                const cont = document.getElementById('criteriosContainer');
+                cont.parentNode.insertBefore(errBox, cont);
+            }
+            errBox.textContent = `La suma de pesos de los criterios debe ser exactamente 100% (actual: ${total.toFixed(1).replace(/\.0$/, '')}%).`;
+            errBox.style.display = 'flex';
             return false;
         }
         return true;

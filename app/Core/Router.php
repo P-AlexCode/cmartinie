@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace App\Core;
 
+use Throwable;
+
 class Router
 {
     private array $routes = [];
@@ -40,10 +42,20 @@ class Router
             }
             if (preg_match($route['regex'], $uri, $matches)) {
                 if (!empty($route['roles'])) {
-                    if (empty($_SESSION['usuario'])) {
+                    Security::sendNoCacheHeaders();
+
+                    if (empty($_SESSION['usuario']['id'])) {
                         header('Location: /login');
                         exit;
                     }
+
+                    if (!$this->revalidarSesionActiva()) {
+                        setcookie('MARTINIE_REMEMBER', '', time() - 3600, '/');
+                        Security::destroySession();
+                        header('Location: /login');
+                        exit;
+                    }
+
                     if (!in_array($_SESSION['usuario']['rol_clave'], $route['roles'], true)) {
                         http_response_code(403);
                         View::render('errors/403');
@@ -73,5 +85,42 @@ class Router
 
         http_response_code(404);
         View::render('errors/404');
+    }
+
+    private function revalidarSesionActiva(): bool
+    {
+        $ahora = time();
+        $ultimoCheck = (int)($_SESSION['last_user_check'] ?? 0);
+        if (($ahora - $ultimoCheck) < 60) {
+            return true;
+        }
+
+        try {
+            $db   = Database::getConnection();
+            $stmt = $db->prepare(
+                "SELECT u.activo, u.eliminado_en, u.debe_cambiar_password, u.es_super_admin,
+                        r.clave AS rol_clave, r.nombre AS rol_nombre
+                 FROM usuarios u
+                 INNER JOIN roles r ON r.id = u.rol_id
+                 WHERE u.id = :id
+                 LIMIT 1"
+            );
+            $stmt->execute([':id' => (int)$_SESSION['usuario']['id']]);
+            $row = $stmt->fetch();
+
+            if (!$row || (int)$row['activo'] !== 1 || $row['eliminado_en'] !== null) {
+                return false;
+            }
+
+            $_SESSION['usuario']['rol_clave']             = $row['rol_clave'];
+            $_SESSION['usuario']['rol_nombre']            = $row['rol_nombre'];
+            $_SESSION['usuario']['es_super_admin']        = (int)($row['es_super_admin'] ?? 0) === 1;
+            $_SESSION['usuario']['debe_cambiar_password'] = (int)($row['debe_cambiar_password'] ?? 0) === 1;
+            $_SESSION['last_user_check'] = $ahora;
+            return true;
+        } catch (Throwable $e) {
+            Security::logError('Router::revalidarSesionActiva', $e);
+            return true;
+        }
     }
 }

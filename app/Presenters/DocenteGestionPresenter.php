@@ -240,7 +240,7 @@ class DocenteGestionPresenter
             }
             $this->redirigirConfig('perfil', null, 'No se pudo actualizar tu perfil.');
         } catch (Throwable $e) {
-            $this->redirigirConfig('perfil', null, $e->getMessage());
+            $this->redirigirConfig($tab, null, Security::mensajeSeguro($e, __METHOD__, 'No se pudieron guardar los cambios de tu cuenta.'));
         }
     }
 
@@ -255,18 +255,27 @@ class DocenteGestionPresenter
         $nueva     = (string)($_POST['password_nueva'] ?? '');
         $confirma  = (string)($_POST['password_confirma'] ?? '');
 
-        if ($actual === '' || strlen($nueva) < 6) {
-            $this->redirigirConfig('seguridad', null, 'Ingresa tu contraseña actual y una nueva de al menos 6 caracteres.');
+        if ($actual === '') {
+            $this->redirigirConfig('seguridad', null, 'Ingresa tu contraseña actual.');
+        }
+        $errorPwd = Security::validarFortalezaPassword($nueva);
+        if ($errorPwd !== null) {
+            $this->redirigirConfig('seguridad', null, $errorPwd);
         }
         if ($nueva !== $confirma) {
             $this->redirigirConfig('seguridad', null, 'La nueva contraseña y su confirmación no coinciden.');
         }
 
         try {
-            $this->gestionModel->actualizarPassword($docenteId, $actual, $nueva, Security::clientIp());
+            $this->gestionModel->actualizarPassword($usuarioIdActual, $actual, $nueva, Security::clientIp());
+            session_regenerate_id(true);
+            Security::rotateCsrfToken();
             $this->redirigirConfig('seguridad', 'Contraseña actualizada exitosamente.');
+        } catch (RuntimeException $e) {
+            $$this->redirigirConfig($tab, null, Security::mensajeSeguro($e, __METHOD__, 'No se pudieron guardar los cambios de tu cuenta.'));
         } catch (Throwable $e) {
-            $this->redirigirConfig('seguridad', null, $e->getMessage());
+            Security::logError(__METHOD__, $e);
+            $this->redirigirConfig('seguridad', null, 'No se pudo actualizar tu contraseña. Intenta nuevamente.');
         }
     }
 
@@ -293,41 +302,7 @@ class DocenteGestionPresenter
 
     private function procesarFotoPerfil(array $file, int $usuarioId): string
     {
-        if ((int)($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-            throw new RuntimeException('Error al cargar la imagen de perfil.');
-        }
-        if ((int)($file['size'] ?? 0) > 2 * 1024 * 1024) {
-            throw new RuntimeException('La foto de perfil no debe superar los 2 MB.');
-        }
-
-        $extPermitidas = [
-            'png'  => 'image/png',
-            'jpg'  => 'image/jpeg',
-            'jpeg' => 'image/jpeg',
-            'webp' => 'image/webp',
-        ];
-        $ext = strtolower(pathinfo((string)$file['name'], PATHINFO_EXTENSION));
-        if (!isset($extPermitidas[$ext])) {
-            throw new RuntimeException('Formato no válido. Usa PNG, JPG o WEBP.');
-        }
-
-        $finfo = new \finfo(FILEINFO_MIME_TYPE);
-        $mime  = (string)$finfo->file($file['tmp_name']);
-        if (!in_array($mime, array_values($extPermitidas), true)) {
-            throw new RuntimeException('El archivo cargado no corresponde a una imagen válida.');
-        }
-
-        $dir = dirname(__DIR__, 2) . '/public/assets/uploads';
-        if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
-            throw new RuntimeException('No se pudo preparar la carpeta public/assets/uploads.');
-        }
-
-        $nombreFinal = 'avatar_' . $usuarioId . '_' . date('YmdHis') . '.' . $ext;
-        if (!move_uploaded_file($file['tmp_name'], $dir . DIRECTORY_SEPARATOR . $nombreFinal)) {
-            throw new RuntimeException('No se pudo guardar la foto de perfil en el servidor.');
-        }
-
-        return '/assets/uploads/' . $nombreFinal;
+        return Security::guardarImagenSegura($file, 'avatar_' . $usuarioId, 2);
     }
 
     private function redirigirConfig(string $tab, ?string $exito = null, ?string $error = null): never

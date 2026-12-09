@@ -93,7 +93,7 @@ class DirectivoCiclosPresenter
 
             $this->redirigir("Periodo escolar \"{$nombre}\" registrado correctamente.");
         } catch (Throwable $e) {
-            $this->redirigir(null, 'No se pudo dar de alta el periodo escolar.');
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo completar la acción en ciclos escolares.'));
         }
     }
 
@@ -112,7 +112,7 @@ class DirectivoCiclosPresenter
             );
             $this->redirigir($nuevo === 1 ? 'Periodo habilitado en búsquedas.' : 'Periodo deshabilitado en búsquedas.');
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo completar la acción en ciclos escolares.'));
         }
     }
 
@@ -150,7 +150,7 @@ class DirectivoCiclosPresenter
             );
             $this->redirigir('Ciclo escolar establecido como periodo activo en toda la plataforma.');
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo completar la acción en ciclos escolares.'));
         }
     }
 
@@ -243,14 +243,6 @@ class DirectivoCiclosPresenter
         }
 
         return (int)round((($ahora - $tsIni) / ($tsFin - $tsIni)) * 100);
-    }
-
-    private function sanitizarCeldaCsv(string $valor): string
-    {
-        if ($valor !== '' && in_array($valor[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
-            return "'" . $valor;
-        }
-        return $valor;
     }
 
     private function redirigir(?string $exito = null, ?string $error = null): never

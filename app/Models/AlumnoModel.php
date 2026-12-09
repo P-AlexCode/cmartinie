@@ -84,11 +84,11 @@ class AlumnoModel
         $xpBase   = (int)$perfil['nivel_xp_min'];
 
         if ($sig !== null) {
-            $xpMeta  = (int)$sig['xp_minimo'];
-            $rango   = max(1, $xpMeta - $xpBase);
-            $avance  = max(0, $xpActual - $xpBase);
-            $pct     = min(100, (int)round(($avance / $rango) * 100));
-            $faltan  = max(0, $xpMeta - $xpActual);
+            $xpMeta = (int)$sig['xp_minimo'];
+            $rango  = max(1, $xpMeta - $xpBase);
+            $avance = max(0, $xpActual - $xpBase);
+            $pct    = min(100, (int)round(($avance / $rango) * 100));
+            $faltan = max(0, $xpMeta - $xpActual);
         } else {
             $pct    = 100;
             $faltan = 0;
@@ -146,7 +146,11 @@ class AlumnoModel
                         FROM hitos h
                         WHERE h.proyecto_id = mg.proyecto_actual_id
                           AND h.activo = 1
-                          AND h.eliminado_en IS NULL) AS total_hitos,
+                          AND h.eliminado_en IS NULL
+                          AND (
+                              NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                              OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = mg.id)
+                          )) AS total_hitos,
                        (SELECT COUNT(*)
                         FROM evaluaciones_hito eh
                         INNER JOIN hitos h ON h.id = eh.hito_id
@@ -154,7 +158,38 @@ class AlumnoModel
                           AND eh.alumno_id = :al1
                           AND h.proyecto_id = mg.proyecto_actual_id
                           AND h.activo = 1
-                          AND eh.estado = 'aprobada') AS hitos_aprobados,
+                          AND h.eliminado_en IS NULL
+                          AND eh.estado = 'aprobada'
+                          AND (
+                              NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                              OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = mg.id)
+                          )) AS hitos_aprobados,
+                       (SELECT COALESCE(SUM(
+                            h.peso_porcentual / GREATEST(1, (SELECT COUNT(*) FROM hito_materias hm_c WHERE hm_c.hito_id = h.id))
+                        ), 0)
+                        FROM hitos h
+                        WHERE h.proyecto_id = mg.proyecto_actual_id
+                          AND h.activo = 1
+                          AND h.eliminado_en IS NULL
+                          AND (
+                              NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                              OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = mg.id)
+                          )) AS peso_total_materia,
+                       (SELECT COALESCE(SUM(
+                            h.peso_porcentual / GREATEST(1, (SELECT COUNT(*) FROM hito_materias hm_c2 WHERE hm_c2.hito_id = h.id))
+                        ), 0)
+                        FROM evaluaciones_hito eh
+                        INNER JOIN hitos h ON h.id = eh.hito_id
+                        WHERE eh.materia_grupo_id = mg.id
+                          AND eh.alumno_id = :al6
+                          AND h.proyecto_id = mg.proyecto_actual_id
+                          AND h.activo = 1
+                          AND h.eliminado_en IS NULL
+                          AND eh.estado = 'aprobada'
+                          AND (
+                              NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                              OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = mg.id)
+                          )) AS peso_aprobado_materia,
                        (SELECT eh2.nivel_dominio
                         FROM evaluaciones_hito eh2
                         WHERE eh2.materia_grupo_id = mg.id
@@ -171,6 +206,10 @@ class AlumnoModel
                         WHERE h2.proyecto_id = mg.proyecto_actual_id
                           AND h2.activo = 1
                           AND h2.eliminado_en IS NULL
+                          AND (
+                              NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h2.id)
+                              OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h2.id AND hm1.materia_grupo_id = mg.id)
+                          )
                           AND (eh3.id IS NULL OR eh3.estado <> 'aprobada')
                         ORDER BY h2.orden ASC
                         LIMIT 1) AS hito_siguiente_nombre,
@@ -183,6 +222,10 @@ class AlumnoModel
                         WHERE h3.proyecto_id = mg.proyecto_actual_id
                           AND h3.activo = 1
                           AND h3.eliminado_en IS NULL
+                          AND (
+                              NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h3.id)
+                              OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h3.id AND hm1.materia_grupo_id = mg.id)
+                          )
                           AND (eh4.id IS NULL OR eh4.estado <> 'aprobada')
                         ORDER BY h3.orden ASC
                         LIMIT 1) AS hito_siguiente_orden
@@ -203,6 +246,7 @@ class AlumnoModel
             ':al3' => $alumnoId,
             ':al4' => $alumnoId,
             ':al5' => $alumnoId,
+            ':al6' => $alumnoId,
         ];
 
         if ($cicloId !== null) {
@@ -217,9 +261,15 @@ class AlumnoModel
         $clases = $stmt->fetchAll();
 
         foreach ($clases as &$cl) {
-            $tot = (int)$cl['total_hitos'];
-            $apr = (int)$cl['hitos_aprobados'];
-            $cl['avance_pct'] = $tot > 0 ? min(100, (int)round(($apr / $tot) * 100)) : 0;
+            $pesoTot = (float)$cl['peso_total_materia'];
+            $pesoApr = (float)$cl['peso_aprobado_materia'];
+            if ($pesoTot > 0) {
+                $cl['avance_pct'] = min(100, (int)round(($pesoApr / $pesoTot) * 100));
+            } else {
+                $tot = (int)$cl['total_hitos'];
+                $apr = (int)$cl['hitos_aprobados'];
+                $cl['avance_pct'] = $tot > 0 ? min(100, (int)round(($apr / $tot) * 100)) : 0;
+            }
         }
         unset($cl);
 
@@ -277,7 +327,8 @@ class AlumnoModel
 
     public function obtenerProyectosDeClaseAlumno(int $alumnoId, int $materiaGrupoId, ?int $proyectoActualId): array
     {
-        $sql = "SELECT DISTINCT pt.id, pt.nombre, pt.descripcion, pt.fecha_inicio, pt.fecha_fin, pt.estado
+        $sql = "SELECT DISTINCT pt.id, pt.nombre, pt.descripcion, pt.metas, pt.productos_esperados,
+                       pt.fecha_inicio, pt.fecha_fin, pt.estado
                 FROM proyectos_transversales pt
                 LEFT JOIN clase_proyectos cp ON cp.proyecto_id = pt.id AND cp.materia_grupo_id = :mg
                 WHERE pt.activo = 1
@@ -294,61 +345,94 @@ class AlumnoModel
         $proyectos = $stmt->fetchAll();
 
         $stmtHitos = $this->db->prepare(
-            "SELECT h.id, h.orden, h.nombre, h.descripcion, h.fecha_limite, h.xp_base,
+            "SELECT h.id, h.orden, h.nombre, h.descripcion, h.fecha_limite, h.xp_base, h.peso_porcentual,
                     eh.estado, eh.nivel_dominio, eh.calificacion_100,
                     eh.retroalimentacion, eh.xp_otorgado, eh.evaluado_en
              FROM hitos h
              LEFT JOIN evaluaciones_hito eh
                     ON eh.hito_id = h.id
-                   AND eh.materia_grupo_id = :mg
+                   AND eh.materia_grupo_id = :mg1
                    AND eh.alumno_id = :al
              WHERE h.proyecto_id = :pid
                AND h.activo = 1
                AND h.eliminado_en IS NULL
+               AND (
+                   NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                   OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = :mg2)
+               )
              ORDER BY h.orden ASC, h.id ASC"
         );
 
         foreach ($proyectos as &$p) {
             $stmtHitos->execute([
-                ':mg'  => $materiaGrupoId,
+                ':mg1' => $materiaGrupoId,
+                ':mg2' => $materiaGrupoId,
                 ':al'  => $alumnoId,
                 ':pid' => (int)$p['id'],
             ]);
             $hitos = $stmtHitos->fetchAll();
 
-            $aprobados = 0;
-            $xpSum     = 0;
-            $calSum    = 0.0;
-            $calCount  = 0;
-            $ultimoDom = null;
-            $tieneCorr = false;
+            $matsPorHito = $this->obtenerMapaMateriasPorHitos(array_map(fn($h) => (int)$h['id'], $hitos));
 
-            foreach ($hitos as $h) {
+            $aprobados    = 0;
+            $xpSum        = 0;
+            $pesoTotMat   = 0.0;
+            $pesoAprMat   = 0.0;
+            $calPondSum   = 0.0;
+            $pesoEvalSum  = 0.0;
+            $ultimoDom    = null;
+            $tieneCorr    = false;
+
+            foreach ($hitos as &$h) {
+                $hid     = (int)$h['id'];
+                $matsH   = $matsPorHito[$hid] ?? [];
+                $divisor = !empty($matsH) ? count($matsH) : 1;
+                $pesoH   = (float)$h['peso_porcentual'];
+                $pesoMat = round($pesoH / $divisor, 2);
+
+                $otras = [];
+                foreach ($matsH as $m) {
+                    if ((int)$m['id'] !== $materiaGrupoId) {
+                        $otras[] = $m['nombre'] . ' (' . $m['grupo_codigo'] . ')';
+                    }
+                }
+
+                $h['total_materias_hito'] = $divisor;
+                $h['peso_en_materia']     = $pesoMat;
+                $h['compartido_con']      = $otras;
+
+                $pesoTotMat += $pesoMat;
+
                 if ($h['estado'] === 'aprobada') {
                     $aprobados++;
+                    $pesoAprMat += $pesoMat;
                 }
                 if ($h['estado'] === 'con_correcciones') {
                     $tieneCorr = true;
                 }
                 $xpSum += (int)($h['xp_otorgado'] ?? 0);
                 if ($h['calificacion_100'] !== null) {
-                    $calSum += (float)$h['calificacion_100'];
-                    $calCount++;
+                    $calPondSum  += (float)$h['calificacion_100'] * $pesoMat;
+                    $pesoEvalSum += $pesoMat;
                 }
                 if (!empty($h['nivel_dominio'])) {
                     $ultimoDom = $h['nivel_dominio'];
                 }
             }
+            unset($h);
 
             $totalHitos = count($hitos);
-            $p['hitos']           = $hitos;
-            $p['total_hitos']     = $totalHitos;
-            $p['hitos_aprobados'] = $aprobados;
-            $p['avance_pct']      = $totalHitos > 0 ? min(100, (int)round(($aprobados / $totalHitos) * 100)) : 0;
-            $p['xp_ganado']       = $xpSum;
-            $p['promedio']        = $calCount > 0 ? round($calSum / $calCount, 1) : null;
-            $p['ultimo_dominio']  = $ultimoDom;
-            $p['tiene_corr']      = $tieneCorr;
+            $p['hitos']              = $hitos;
+            $p['total_hitos']        = $totalHitos;
+            $p['hitos_aprobados']    = $aprobados;
+            $p['peso_total_materia'] = round($pesoTotMat, 2);
+            $p['avance_pct']         = $pesoTotMat > 0
+                ? min(100, (int)round(($pesoAprMat / $pesoTotMat) * 100))
+                : ($totalHitos > 0 ? min(100, (int)round(($aprobados / $totalHitos) * 100)) : 0);
+            $p['xp_ganado']          = $xpSum;
+            $p['promedio']           = $pesoEvalSum > 0 ? round($calPondSum / $pesoEvalSum, 1) : null;
+            $p['ultimo_dominio']     = $ultimoDom;
+            $p['tiene_corr']         = $tieneCorr;
         }
         unset($p);
 
@@ -358,7 +442,7 @@ class AlumnoModel
     public function obtenerAvisoActivoClase(int $alumnoId, int $materiaId, int $semestre, string $grupoCodigo): ?array
     {
         $stmt = $this->db->prepare(
-            "SELECT id, titulo, mensaje, prioridad, fecha_expiracion
+            "SELECT id, titulo, mensaje, prioridad, fecha_expiracion, archivo_adjunto_url
              FROM comunicados
              WHERE activo = 1
                AND eliminado_en IS NULL
@@ -390,6 +474,10 @@ class AlumnoModel
         return null;
     }
 
+    /**
+     * Devuelve los proyectos transversales UNIFICADOS (1 tarjeta por proyecto)
+     * con el desglose de materias y porcentajes divididos por hito.
+     */
     public function obtenerTodosProyectosAlumno(int $alumnoId, ?int $cicloId): array
     {
         $sql = "SELECT DISTINCT
@@ -400,6 +488,9 @@ class AlumnoModel
                        TRIM(CONCAT(pd.titulo_academico, ' ', ud.nombre, ' ', ud.apellidos)) AS docente_nombre,
                        pt.id AS proyecto_id,
                        pt.nombre AS proyecto_nombre,
+                       pt.descripcion AS proyecto_descripcion,
+                       pt.metas AS proyecto_metas,
+                       pt.productos_esperados AS proyecto_productos,
                        pt.fecha_inicio,
                        pt.fecha_fin,
                        pt.estado
@@ -435,56 +526,197 @@ class AlumnoModel
         $stmt->execute($params);
         $rows = $stmt->fetchAll();
 
+        if (empty($rows)) {
+            return [];
+        }
+
+        // Agrupar filas por proyecto_id
+        $proyectosMap = [];
+        foreach ($rows as $r) {
+            $pid = (int)$r['proyecto_id'];
+            if (!isset($proyectosMap[$pid])) {
+                $proyectosMap[$pid] = [
+                    'proyecto_id'          => $pid,
+                    'proyecto_nombre'      => $r['proyecto_nombre'],
+                    'proyecto_descripcion' => $r['proyecto_descripcion'],
+                    'proyecto_metas'       => $r['proyecto_metas'],
+                    'proyecto_productos'   => $r['proyecto_productos'],
+                    'fecha_inicio'         => $r['fecha_inicio'],
+                    'fecha_fin'            => $r['fecha_fin'],
+                    'estado'               => $r['estado'],
+                    'materias'             => [],
+                ];
+            }
+            $proyectosMap[$pid]['materias'][(int)$r['materia_grupo_id']] = [
+                'materia_grupo_id' => (int)$r['materia_grupo_id'],
+                'materia_nombre'   => $r['materia_nombre'],
+                'grupo_codigo'     => $r['grupo_codigo'],
+                'color_hex'        => $r['color_hex'],
+                'docente_nombre'   => $r['docente_nombre'],
+            ];
+        }
+
         $stmtHitos = $this->db->prepare(
-            "SELECT h.id, h.orden, h.nombre, h.fecha_limite,
-                    eh.estado, eh.nivel_dominio, eh.calificacion_100,
-                    eh.retroalimentacion, eh.xp_otorgado, eh.evaluado_en
-             FROM hitos h
-             LEFT JOIN evaluaciones_hito eh
-                    ON eh.hito_id = h.id
-                   AND eh.materia_grupo_id = :mg
-                   AND eh.alumno_id = :al
-             WHERE h.proyecto_id = :pid
-               AND h.activo = 1
-               AND h.eliminado_en IS NULL
-             ORDER BY h.orden ASC, h.id ASC"
+            "SELECT id, orden, nombre, descripcion, fecha_limite, xp_base, peso_porcentual
+             FROM hitos
+             WHERE proyecto_id = :pid AND activo = 1 AND eliminado_en IS NULL
+             ORDER BY orden ASC, id ASC"
         );
 
-        foreach ($rows as &$row) {
-            $stmtHitos->execute([
-                ':mg'  => (int)$row['materia_grupo_id'],
-                ':al'  => $alumnoId,
-                ':pid' => (int)$row['proyecto_id'],
-            ]);
-            $hitos = $stmtHitos->fetchAll();
+        $stmtEvals = $this->db->prepare(
+            "SELECT eh.hito_id, eh.materia_grupo_id, eh.estado, eh.nivel_dominio,
+                    eh.calificacion_100, eh.retroalimentacion, eh.xp_otorgado, eh.evaluado_en
+             FROM evaluaciones_hito eh
+             INNER JOIN hitos h ON h.id = eh.hito_id
+             WHERE eh.alumno_id = :al
+               AND h.proyecto_id = :pid
+               AND h.activo = 1
+               AND h.eliminado_en IS NULL"
+        );
 
-            $aprobados = 0;
-            $sumaCal   = 0.0;
-            $cntCal    = 0;
-            $faseAct   = 1;
+        $resultado = [];
+        foreach ($proyectosMap as $pid => $proy) {
+            $stmtHitos->execute([':pid' => $pid]);
+            $hitosRaw = $stmtHitos->fetchAll();
 
-            foreach ($hitos as $idx => $h) {
-                if ($h['estado'] === 'aprobada') {
-                    $aprobados++;
-                    $faseAct = min(count($hitos), $idx + 2);
-                }
-                if ($h['calificacion_100'] !== null) {
-                    $sumaCal += (float)$h['calificacion_100'];
-                    $cntCal++;
-                }
+            $stmtEvals->execute([':al' => $alumnoId, ':pid' => $pid]);
+            $evalsMap = [];
+            foreach ($stmtEvals->fetchAll() as $ev) {
+                $evalsMap[(int)$ev['hito_id']][(int)$ev['materia_grupo_id']] = $ev;
             }
 
-            $totalH = count($hitos);
-            $row['hitos']           = $hitos;
-            $row['total_hitos']     = $totalH;
-            $row['hitos_aprobados'] = $aprobados;
-            $row['fase_actual_num'] = $totalH > 0 ? min($faseAct, $totalH) : 0;
-            $row['avance_pct']      = $totalH > 0 ? min(100, (int)round(($aprobados / $totalH) * 100)) : 0;
-            $row['promedio']        = $cntCal > 0 ? round($sumaCal / $cntCal, 1) : null;
-        }
-        unset($row);
+            $matsPorHito = $this->obtenerMapaMateriasPorHitos(array_map(fn($h) => (int)$h['id'], $hitosRaw));
+            $matsInscritas = $proy['materias'];
 
-        return $rows;
+            $pesoTotalProyecto  = 0.0;
+            $pesoAprobProyecto  = 0.0;
+            $calPondSuma        = 0.0;
+            $pesoEvalSuma       = 0.0;
+            $hitosCompletos     = 0;
+            $faseActual         = 1;
+            $hitosArmados       = [];
+
+            foreach ($hitosRaw as $idx => $h) {
+                $hid     = (int)$h['id'];
+                $pesoH   = (float)$h['peso_porcentual'];
+                $matsDef = $matsPorHito[$hid] ?? [];
+
+                // Determinar que materias inscritas del alumno aplican a este hito
+                $matsAplicables = [];
+                if (!empty($matsDef)) {
+                    foreach ($matsDef as $md) {
+                        $mid = (int)$md['id'];
+                        if (isset($matsInscritas[$mid])) {
+                            $matsAplicables[] = $matsInscritas[$mid];
+                        }
+                    }
+                    $divisor = count($matsDef);
+                } else {
+                    $matsAplicables = array_values($matsInscritas);
+                    $divisor = max(1, count($matsAplicables));
+                }
+
+                // Si el hito no corresponde a ninguna materia donde el alumno este inscrito, omitirlo
+                if (empty($matsAplicables)) {
+                    continue;
+                }
+
+                $pctPorMateria = round($pesoH / max(1, $divisor), 2);
+                $pesoHitoAlumno = $pctPorMateria * count($matsAplicables);
+                $pesoTotalProyecto += $pesoHitoAlumno;
+
+                $evaluacionesHito = [];
+                $aprobHito        = 0;
+                $corrHito         = 0;
+                $revHito          = 0;
+                $pctGanadoHito    = 0.0;
+
+                foreach ($matsAplicables as $mInfo) {
+                    $mid = (int)$mInfo['materia_grupo_id'];
+                    $ev  = $evalsMap[$hid][$mid] ?? null;
+                    $est = $ev['estado'] ?? 'pendiente';
+
+                    if ($est === 'aprobada') {
+                        $aprobHito++;
+                        $pctGanadoHito     += $pctPorMateria;
+                        $pesoAprobProyecto += $pctPorMateria;
+                    } elseif ($est === 'con_correcciones') {
+                        $corrHito++;
+                    } elseif ($est === 'en_revision') {
+                        $revHito++;
+                    }
+
+                    if ($ev !== null && $ev['calificacion_100'] !== null) {
+                        $calPondSuma  += (float)$ev['calificacion_100'] * $pctPorMateria;
+                        $pesoEvalSuma += $pctPorMateria;
+                    }
+
+                    $evaluacionesHito[] = [
+                        'materia_grupo_id'  => $mid,
+                        'materia_nombre'    => $mInfo['materia_nombre'],
+                        'grupo_codigo'      => $mInfo['grupo_codigo'],
+                        'docente_nombre'    => $mInfo['docente_nombre'],
+                        'peso_slice'        => $pctPorMateria,
+                        'estado'            => $est,
+                        'nivel_dominio'     => $ev['nivel_dominio'] ?? null,
+                        'calificacion_100'  => $ev['calificacion_100'] ?? null,
+                        'retroalimentacion' => $ev['retroalimentacion'] ?? null,
+                        'xp_otorgado'       => (int)($ev['xp_otorgado'] ?? 0),
+                        'evaluado_en'       => $ev['evaluado_en'] ?? null,
+                    ];
+                }
+
+                $esperadasHito = count($matsAplicables);
+                if ($aprobHito >= $esperadasHito) {
+                    $estadoGlobal = 'aprobada';
+                    $hitosCompletos++;
+                    $faseActual = min(count($hitosRaw), $idx + 2);
+                } elseif ($corrHito > 0) {
+                    $estadoGlobal = 'con_correcciones';
+                } elseif ($aprobHito > 0) {
+                    $estadoGlobal = 'parcial';
+                } elseif ($revHito > 0) {
+                    $estadoGlobal = 'en_revision';
+                } else {
+                    $estadoGlobal = 'pendiente';
+                }
+
+                $hitosArmados[] = [
+                    'id'                  => $hid,
+                    'orden'               => (int)$h['orden'],
+                    'nombre'              => $h['nombre'],
+                    'descripcion'         => $h['descripcion'] ?? '',
+                    'fecha_limite'        => $h['fecha_limite'],
+                    'peso_porcentual'     => $pesoH,
+                    'pct_por_materia'     => $pctPorMateria,
+                    'pct_ganado_hito'     => round($pctGanadoHito, 2),
+                    'total_materias_hito' => max(1, $divisor),
+                    'aprobadas_count'     => $aprobHito,
+                    'esperadas_count'     => $esperadasHito,
+                    'estado_global'       => $estadoGlobal,
+                    'evaluaciones'        => $evaluacionesHito,
+                ];
+            }
+
+            $totalH = count($hitosArmados);
+            $avancePct = $pesoTotalProyecto > 0
+                ? min(100, (int)round(($pesoAprobProyecto / $pesoTotalProyecto) * 100))
+                : 0;
+
+            $proy['materias']        = array_values($matsInscritas);
+            $proy['hitos']           = $hitosArmados;
+            $proy['total_hitos']     = $totalH;
+            $proy['hitos_aprobados'] = $hitosCompletos;
+            $proy['fase_actual_num'] = $totalH > 0 ? min($faseActual, $totalH) : 0;
+            $proy['avance_pct']      = $avancePct;
+            $proy['pct_acumulado']   = round($pesoAprobProyecto, 1);
+            $proy['pct_total']       = round($pesoTotalProyecto, 1);
+            $proy['promedio']        = $pesoEvalSuma > 0 ? round($calPondSuma / $pesoEvalSuma, 1) : null;
+
+            $resultado[] = $proy;
+        }
+
+        return $resultado;
     }
 
     public function obtenerTareasUrgentesAlumno(int $alumnoId, ?int $cicloId, int $limite = 5): array
@@ -504,6 +736,10 @@ class AlumnoModel
                       AND eh.alumno_id = ic.alumno_id
                 WHERE ic.alumno_id = :al
                   AND ic.activo = 1
+                  AND (
+                      NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                      OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = mg.id)
+                  )
                   AND (eh.id IS NULL OR eh.estado <> 'aprobada')";
         $params = [':al' => $alumnoId];
         if ($cicloId !== null) {
@@ -548,7 +784,15 @@ class AlumnoModel
         }
 
         $stmtTotH = $this->db->prepare(
-            "SELECT COUNT(*) FROM hitos WHERE proyecto_id = :pid AND activo = 1 AND eliminado_en IS NULL"
+            "SELECT COUNT(*)
+             FROM hitos h
+             WHERE h.proyecto_id = :pid
+               AND h.activo = 1
+               AND h.eliminado_en IS NULL
+               AND (
+                   NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                   OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = :mg)
+               )"
         );
         $stmtMiembros = $this->db->prepare(
             "SELECT em.alumno_id, em.es_lider,
@@ -557,8 +801,12 @@ class AlumnoModel
                      FROM evaluaciones_hito eh
                      INNER JOIN hitos h ON h.id = eh.hito_id AND h.proyecto_id = :pid AND h.activo = 1 AND h.eliminado_en IS NULL
                      WHERE eh.alumno_id = em.alumno_id
-                       AND eh.materia_grupo_id = :mg
-                       AND eh.estado = 'aprobada') AS hitos_aprobados
+                       AND eh.materia_grupo_id = :mg1
+                       AND eh.estado = 'aprobada'
+                       AND (
+                           NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                           OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = :mg2)
+                       )) AS hitos_aprobados
              FROM equipo_miembros em
              INNER JOIN usuarios u ON u.id = em.alumno_id AND u.activo = 1 AND u.eliminado_en IS NULL
              WHERE em.equipo_id = :eid AND em.activo = 1
@@ -566,12 +814,16 @@ class AlumnoModel
         );
 
         foreach ($equipos as &$eq) {
-            $stmtTotH->execute([':pid' => (int)$eq['proyecto_id']]);
+            $pid = (int)$eq['proyecto_id'];
+            $mg  = (int)$eq['materia_grupo_id'];
+
+            $stmtTotH->execute([':pid' => $pid, ':mg' => $mg]);
             $totH = (int)$stmtTotH->fetchColumn();
 
             $stmtMiembros->execute([
-                ':pid' => (int)$eq['proyecto_id'],
-                ':mg'  => (int)$eq['materia_grupo_id'],
+                ':pid' => $pid,
+                ':mg1' => $mg,
+                ':mg2' => $mg,
                 ':eid' => (int)$eq['equipo_id'],
             ]);
             $miembros = $stmtMiembros->fetchAll();
@@ -597,5 +849,31 @@ class AlumnoModel
         unset($eq);
 
         return $equipos;
+    }
+
+    private function obtenerMapaMateriasPorHitos(array $hitoIds): array
+    {
+        if (empty($hitoIds)) {
+            return [];
+        }
+        $ph = implode(',', array_fill(0, count($hitoIds), '?'));
+        $stmt = $this->db->prepare(
+            "SELECT hm.hito_id, mg.id, mg.nombre, mg.grupo_codigo
+             FROM hito_materias hm
+             INNER JOIN materias_grupos mg ON mg.id = hm.materia_grupo_id AND mg.activo = 1 AND mg.eliminado_en IS NULL
+             WHERE hm.hito_id IN ({$ph})
+             ORDER BY mg.nombre ASC"
+        );
+        $stmt->execute($hitoIds);
+
+        $map = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $map[(int)$row['hito_id']][] = [
+                'id'           => (int)$row['id'],
+                'nombre'       => $row['nombre'],
+                'grupo_codigo' => $row['grupo_codigo'],
+            ];
+        }
+        return $map;
     }
 }

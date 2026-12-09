@@ -106,7 +106,7 @@ class DirectivoComunicadosPresenter
 
             $this->redirigir("Comunicado publicado y notificado a {$res['destinatarios']} destinatario(s).");
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo guardar o actualizar el comunicado.'));
         }
     }
 
@@ -161,7 +161,7 @@ class DirectivoComunicadosPresenter
 
             $this->redirigir('Comunicado actualizado correctamente.');
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo guardar o actualizar el comunicado.'));
         }
     }
 
@@ -180,7 +180,7 @@ class DirectivoComunicadosPresenter
             );
             $this->redirigir($nuevo === 0 ? 'Comunicado archivado (baja lógica aplicada).' : 'Comunicado reactivado correctamente.');
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo guardar o actualizar el comunicado.'));
         }
     }
 
@@ -211,6 +211,15 @@ class DirectivoComunicadosPresenter
             exit('Archivo adjunto no encontrado.');
         }
 
+        $usuarioId = (int)($_SESSION['usuario']['id'] ?? 0);
+        $rolClave  = (string)($_SESSION['usuario']['rol_clave'] ?? '');
+
+        if (!$this->comunicadosModel->usuarioPuedeVerComunicado($comunicado, $usuarioId, $rolClave)) {
+            http_response_code(403);
+            View::render('errors/403');
+            exit;
+        }
+
         $baseDir  = realpath(dirname(__DIR__, 2) . '/storage/adjuntos');
         $fileName = basename((string)$comunicado['archivo_adjunto_url']);
         $fullPath = $baseDir !== false ? realpath($baseDir . DIRECTORY_SEPARATOR . $fileName) : false;
@@ -220,15 +229,85 @@ class DirectivoComunicadosPresenter
             exit('El archivo no existe en el servidor.');
         }
 
-        $finfo = new \finfo(FILEINFO_MIME_TYPE);
-        $mime  = $finfo->file($fullPath) ?: 'application/octet-stream';
+        if (!in_array($rolClave, ['directivo', 'coordinacion_academica'], true)) {
+            $this->comunicadosModel->registrarLecturaComunicado((int)$comunicado['id'], $usuarioId);
+        }
+
+        $finfo        = new \finfo(FILEINFO_MIME_TYPE);
+        $mime         = $finfo->file($fullPath) ?: 'application/octet-stream';
+        $safeDownload = Security::sanitizarNombreDescarga($fileName, 'adjunto');
+
+        $solicitaInline = isset($_GET['inline']) && (string)$_GET['inline'] === '1';
+        $esImagenSegura = in_array($mime, ['image/jpeg', 'image/png', 'image/webp', 'image/gif'], true);
+        $disposition    = ($solicitaInline && $esImagenSegura) ? 'inline' : 'attachment';
 
         header('Content-Type: ' . $mime);
         header('Content-Length: ' . (string)filesize($fullPath));
-        header('Content-Disposition: attachment; filename="' . $fileName . '"');
+        header('Content-Disposition: ' . $disposition . '; filename="' . $safeDownload . '"');
         header('X-Content-Type-Options: nosniff');
+        if ($disposition === 'inline') {
+            header('Cache-Control: private, max-age=300');
+        }
         readfile($fullPath);
         exit;
+    }
+
+    private function procesarAdjunto(array $file): string
+    {
+        if ((int)($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            throw new RuntimeException('Error al subir el archivo adjunto.');
+        }
+
+        if ((int)($file['size'] ?? 0) <= 0 || (int)($file['size'] ?? 0) > 5 * 1024 * 1024) {
+            throw new RuntimeException('El archivo adjunto excede el límite máximo de 5 MB.');
+        }
+
+        $tmp = (string)($file['tmp_name'] ?? '');
+        if ($tmp === '' || !is_uploaded_file($tmp)) {
+            throw new RuntimeException('Archivo adjunto no válido.');
+        }
+
+        $mimesPorExt = [
+            'pdf'  => ['application/pdf'],
+            'png'  => ['image/png'],
+            'jpg'  => ['image/jpeg'],
+            'jpeg' => ['image/jpeg'],
+            'docx' => [
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                'application/zip',
+            ],
+        ];
+
+        $ext = strtolower(pathinfo((string)$file['name'], PATHINFO_EXTENSION));
+        if (!isset($mimesPorExt[$ext])) {
+            throw new RuntimeException('Formato de adjunto no permitido. Usa PDF, PNG, JPG o DOCX.');
+        }
+
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $mime  = (string)$finfo->file($tmp);
+
+        if (!in_array($mime, $mimesPorExt[$ext], true)) {
+            throw new RuntimeException('El contenido del archivo no corresponde a su extensión.');
+        }
+
+        if (in_array($ext, ['png', 'jpg', 'jpeg'], true) && @getimagesize($tmp) === false) {
+            throw new RuntimeException('La imagen adjunta está dañada o no es válida.');
+        }
+
+        $destinoDir = dirname(__DIR__, 2) . '/storage/adjuntos';
+        if (!is_dir($destinoDir) && !mkdir($destinoDir, 0755, true) && !is_dir($destinoDir)) {
+            throw new RuntimeException('No se pudo preparar la carpeta storage/adjuntos en el servidor.');
+        }
+
+        $nombreFinal = 'com_' . date('Ymd_His') . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
+        $rutaDestino = $destinoDir . DIRECTORY_SEPARATOR . $nombreFinal;
+
+        if (!move_uploaded_file($tmp, $rutaDestino)) {
+            throw new RuntimeException('No se pudo guardar el archivo adjunto en el servidor.');
+        }
+
+        @chmod($rutaDestino, 0644);
+        return $nombreFinal;
     }
 
    public function exportar(): void
@@ -271,61 +350,6 @@ class DirectivoComunicadosPresenter
             ];
         }
         return [$headers, $rows];
-    }
-
-    private function procesarAdjunto(array $file): string
-    {
-        if ((int)($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-            throw new RuntimeException('Error al subir el archivo adjunto.');
-        }
-
-        if ((int)($file['size'] ?? 0) > 5 * 1024 * 1024) {
-            throw new RuntimeException('El archivo adjunto excede el límite máximo de 5 MB.');
-        }
-
-        $extPermitidas = [
-            'pdf'  => 'application/pdf',
-            'png'  => 'image/png',
-            'jpg'  => 'image/jpeg',
-            'jpeg' => 'image/jpeg',
-            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        ];
-
-        $ext = strtolower(pathinfo((string)$file['name'], PATHINFO_EXTENSION));
-        if (!isset($extPermitidas[$ext])) {
-            throw new RuntimeException('Formato de adjunto no permitido. Usa PDF, PNG, JPG o DOCX.');
-        }
-
-        $finfo = new \finfo(FILEINFO_MIME_TYPE);
-        $mime  = (string)$finfo->file($file['tmp_name']);
-        $mimesValidos = array_values($extPermitidas);
-        $mimesValidos[] = 'application/zip'; 
-
-        if (!in_array($mime, $mimesValidos, true)) {
-            throw new RuntimeException('El contenido del archivo no coincide con un formato permitido.');
-        }
-
-        $destinoDir = dirname(__DIR__, 2) . '/storage/adjuntos';
-        if (!is_dir($destinoDir) && !mkdir($destinoDir, 0755, true) && !is_dir($destinoDir)) {
-            throw new RuntimeException('No se pudo preparar la carpeta storage/adjuntos en el servidor.');
-        }
-
-        $nombreFinal = 'com_' . date('Ymd_His') . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
-        $rutaDestino = $destinoDir . DIRECTORY_SEPARATOR . $nombreFinal;
-
-        if (!move_uploaded_file($file['tmp_name'], $rutaDestino)) {
-            throw new RuntimeException('No se pudo guardar el archivo adjunto en el servidor.');
-        }
-
-        return $nombreFinal;
-    }
-
-    private function sanitizarCeldaCsv(string $valor): string
-    {
-        if ($valor !== '' && in_array($valor[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
-            return "'" . $valor;
-        }
-        return $valor;
     }
 
     private function redirigir(?string $exito = null, ?string $error = null): never

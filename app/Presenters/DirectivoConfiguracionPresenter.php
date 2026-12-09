@@ -100,51 +100,13 @@ class DirectivoConfiguracionPresenter
 
             $this->redirigir('Configuración institucional y apariencia guardadas correctamente.');
         } catch (Throwable $e) {
-            $this->redirigir(null, $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo completar la operación en configuración.'));
         }
     }
 
     private function procesarImagenInstitucional(array $file, string $prefijo, int $maxMb): string
     {
-        if ((int)($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-            throw new RuntimeException('Error al subir la imagen.');
-        }
-
-        if ((int)($file['size'] ?? 0) > $maxMb * 1024 * 1024) {
-            throw new RuntimeException("La imagen no debe exceder {$maxMb} MB.");
-        }
-
-        $extPermitidas = [
-            'png'  => 'image/png',
-            'jpg'  => 'image/jpeg',
-            'jpeg' => 'image/jpeg',
-            'webp' => 'image/webp',
-        ];
-
-        $ext = strtolower(pathinfo((string)$file['name'], PATHINFO_EXTENSION));
-        if (!isset($extPermitidas[$ext])) {
-            throw new RuntimeException('Formato de imagen no permitido. Usa PNG, JPG o WEBP.');
-        }
-
-        $finfo = new \finfo(FILEINFO_MIME_TYPE);
-        $mime  = (string)$finfo->file($file['tmp_name']);
-        if (!in_array($mime, array_values($extPermitidas), true)) {
-            throw new RuntimeException('El archivo cargado no corresponde a una imagen válida.');
-        }
-
-        $dirUploads = dirname(__DIR__, 2) . '/public/assets/uploads';
-        if (!is_dir($dirUploads) && !mkdir($dirUploads, 0755, true) && !is_dir($dirUploads)) {
-            throw new RuntimeException('No se pudo crear la carpeta public/assets/uploads.');
-        }
-
-        $nombreFinal = $prefijo . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-        $destino     = $dirUploads . DIRECTORY_SEPARATOR . $nombreFinal;
-
-        if (!move_uploaded_file($file['tmp_name'], $destino)) {
-            throw new RuntimeException('No se pudo guardar la imagen en el servidor.');
-        }
-
-        return '/assets/uploads/' . $nombreFinal;
+        return Security::guardarImagenSegura($file, $prefijo, $maxMb);
     }
 
     public function generarRespaldo(): void
@@ -161,7 +123,7 @@ class DirectivoConfiguracionPresenter
             $kb = number_format($res['tamano'] / 1024, 1);
             $this->redirigir("Respaldo generado correctamente: {$res['nombre']} ({$kb} KB). Ya puedes descargarlo en el historial.");
         } catch (Throwable $e) {
-            $this->redirigir(null, 'Error al generar el respaldo SQL: ' . $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo completar la operación en configuración.'));
         }
     }
 
@@ -182,9 +144,10 @@ class DirectivoConfiguracionPresenter
             exit('El archivo de respaldo ya no se encuentra disponible en el servidor.');
         }
 
+        $safeDownload = Security::sanitizarNombreDescarga($fileName, 'respaldo.sql');
         header('Content-Type: application/sql; charset=UTF-8');
         header('Content-Length: ' . (string)filesize($fullPath));
-        header('Content-Disposition: attachment; filename="' . $fileName . '"');
+        header('Content-Disposition: attachment; filename="' . $safeDownload . '"');
         header('X-Content-Type-Options: nosniff');
         readfile($fullPath);
         exit;
@@ -237,7 +200,7 @@ class DirectivoConfiguracionPresenter
             );
             $this->redirigir("Base de datos restaurada correctamente ({$ejecutadas} sentencias ejecutadas).");
         } catch (Throwable $e) {
-            $this->redirigir(null, 'Error durante la restauración SQL: ' . $e->getMessage());
+            $this->redirigir(null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo completar la operación en configuración.'));
         }
     }
 

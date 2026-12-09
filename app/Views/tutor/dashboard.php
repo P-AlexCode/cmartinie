@@ -160,7 +160,17 @@ $cicloNombre = $configColegio['ciclo_nombre'] ?? 'Ciclo Actual';
                     <div class="empty-state">No hay comunicados institucionales vigentes para este grupo.</div>
                 <?php else: ?>
                     <?php foreach ($avisos as $av): ?>
-                        <div class="eval-summary-item">
+                        <?php
+                        $adjUrl = (string)($av['archivo_adjunto_url'] ?? '');
+                        $esImg  = $adjUrl !== '' && preg_match('/\.(png|jpe?g|webp|gif)$/i', $adjUrl) === 1;
+                        ?>
+                        <div class="eval-summary-item"
+                             data-com-id="<?= (int)$av['id'] ?>"
+                             data-com-titulo="<?= Security::e($av['titulo']) ?>"
+                             data-com-mensaje="<?= Security::e($av['mensaje']) ?>"
+                             data-com-prioridad="<?= Security::e($av['prioridad']) ?>"
+                             data-com-expira="<?= Security::e($av['fecha_expiracion']) ?>"
+                             data-com-adjunto="<?= Security::e($adjUrl) ?>">
                             <div class="eval-summary-top">
                                 <h4><?= Security::e($av['titulo']) ?></h4>
                                 <span class="badge <?= $av['prioridad'] === 'Alta' ? 'preformal' : 'autonomo' ?>">
@@ -168,7 +178,23 @@ $cicloNombre = $configColegio['ciclo_nombre'] ?? 'Ciclo Actual';
                                 </span>
                             </div>
                             <p style="font-size: 13px; color: var(--text-muted); line-height: 1.5;"><?= Security::e($av['mensaje']) ?></p>
-                            <small style="font-size: 11.5px; color: var(--text-muted);">Vigente hasta <?= Security::e($av['fecha_expiracion']) ?></small>
+
+                            <?php if ($esImg): ?>
+                                <img src="/comunicados/adjunto/<?= (int)$av['id'] ?>?inline=1"
+                                     alt="<?= Security::e($av['titulo']) ?>"
+                                     onclick="abrirModalComunicadoGeneral(this)"
+                                     style="width: 100%; max-height: 190px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); cursor: pointer; margin: 8px 0;">
+                            <?php endif; ?>
+
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px;">
+                                <small style="font-size: 11.5px; color: var(--text-muted);">Vigente hasta <?= Security::e($av['fecha_expiracion']) ?></small>
+                                <div style="display: flex; align-items: center; gap: 10px;">
+                                    <?php if ($adjUrl !== '' && !$esImg): ?>
+                                        <a href="/comunicados/adjunto/<?= (int)$av['id'] ?>" style="font-size: 12px; font-weight: 600; color: var(--blue); text-decoration: none;">Descargar adjunto</a>
+                                    <?php endif; ?>
+                                    <button type="button" class="btn-action-outline" style="padding: 4px 10px; font-size: 11.5px;" onclick="abrirModalComunicadoGeneral(this)">Ver detalles</button>
+                                </div>
+                            </div>
                         </div>
                     <?php endforeach; ?>
                 <?php endif; ?>
@@ -176,3 +202,4 @@ $cicloNombre = $configColegio['ciclo_nombre'] ?? 'Ciclo Actual';
         </div>
     <?php endif; ?>
 </div>
+<?php require dirname(__DIR__) . '/partials/comunicado_modal.php'; ?>

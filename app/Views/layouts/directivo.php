@@ -106,6 +106,8 @@ $csrfToken = $csrf_token ?? Security::csrfToken();
             <a href="/directivo/gamificacion" class="nav-item <?= $paginaActiva === 'gamificacion' ? 'active' : '' ?>">Gamificación y Canjes</a>
 
             <?php if ($rolClave === 'directivo'): ?>
+                <a href="/directivo/administradores" class="nav-item <?= $paginaActiva === 'administradores' ? 'active' : '' ?>">Directivos y Coordinación</a>
+                <a href="/directivo/bitacora" class="nav-item <?= $paginaActiva === 'bitacora' ? 'active' : '' ?>">Bitácora de Auditoría</a>
                 <a href="/directivo/configuracion" class="nav-item <?= $paginaActiva === 'configuracion' ? 'active' : '' ?>">Ajustes Institucionales</a>
             <?php endif; ?>
         </div>

@@ -63,10 +63,28 @@ class DirectivoReportesModel
                            COUNT(*) AS total_evals,
                            SUM(CASE WHEN eh.estado = 'aprobada' THEN 1 ELSE 0 END) AS aprobadas,
                            SUM(CASE WHEN eh.nivel_dominio = 'Preformal' THEN 1 ELSE 0 END) AS preformales,
-                           AVG(eh.calificacion_100) AS promedio
+                           CASE
+                               WHEN SUM(h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1))) > 0
+                               THEN SUM(eh.calificacion_100 * (h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1))))
+                                    / SUM(h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1)))
+                               ELSE AVG(eh.calificacion_100)
+                           END AS promedio
                     FROM evaluaciones_hito eh
                     INNER JOIN materias_grupos mg ON mg.id = eh.materia_grupo_id
+                    INNER JOIN hitos h ON h.id = eh.hito_id AND h.activo = 1 AND h.eliminado_en IS NULL
+                    LEFT JOIN (
+                        SELECT hito_id, COUNT(*) AS cnt
+                        FROM hito_materias
+                        GROUP BY hito_id
+                    ) hmc ON hmc.hito_id = h.id
                     WHERE eh.calificacion_100 IS NOT NULL
+                      AND (
+                          hmc.cnt IS NULL
+                          OR EXISTS (
+                              SELECT 1 FROM hito_materias hm1
+                              WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = mg.id
+                          )
+                      )
                       {$filtroCiclo}
                     GROUP BY eh.alumno_id
                 ) ev ON ev.alumno_id = u.id
@@ -109,13 +127,31 @@ class DirectivoReportesModel
                     GROUP BY materia_grupo_id
                 ) ins ON ins.materia_grupo_id = mg.id
                 LEFT JOIN (
-                    SELECT materia_grupo_id,
+                    SELECT eh.materia_grupo_id,
                            COUNT(*) AS total_evals,
-                           SUM(CASE WHEN nivel_dominio = 'Preformal' THEN 1 ELSE 0 END) AS preformales,
-                           AVG(calificacion_100) AS promedio
-                    FROM evaluaciones_hito
-                    WHERE calificacion_100 IS NOT NULL
-                    GROUP BY materia_grupo_id
+                           SUM(CASE WHEN eh.nivel_dominio = 'Preformal' THEN 1 ELSE 0 END) AS preformales,
+                           CASE
+                               WHEN SUM(h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1))) > 0
+                               THEN SUM(eh.calificacion_100 * (h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1))))
+                                    / SUM(h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1)))
+                               ELSE AVG(eh.calificacion_100)
+                           END AS promedio
+                    FROM evaluaciones_hito eh
+                    INNER JOIN hitos h ON h.id = eh.hito_id AND h.activo = 1 AND h.eliminado_en IS NULL
+                    LEFT JOIN (
+                        SELECT hito_id, COUNT(*) AS cnt
+                        FROM hito_materias
+                        GROUP BY hito_id
+                    ) hmc ON hmc.hito_id = h.id
+                    WHERE eh.calificacion_100 IS NOT NULL
+                      AND (
+                          hmc.cnt IS NULL
+                          OR EXISTS (
+                              SELECT 1 FROM hito_materias hm1
+                              WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = eh.materia_grupo_id
+                          )
+                      )
+                    GROUP BY eh.materia_grupo_id
                 ) ev ON ev.materia_grupo_id = mg.id
                 WHERE mg.activo = 1
                   AND mg.eliminado_en IS NULL
@@ -165,10 +201,29 @@ class DirectivoReportesModel
                     SELECT h.proyecto_id,
                            COUNT(eh.id) AS total_evals,
                            SUM(CASE WHEN eh.estado = 'aprobada' THEN 1 ELSE 0 END) AS aprobadas,
-                           AVG(eh.calificacion_100) AS promedio
+                           CASE
+                               WHEN SUM(h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1))) > 0
+                               THEN SUM(eh.calificacion_100 * (h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1))))
+                                    / SUM(h.peso_porcentual / GREATEST(1, COALESCE(hmc.cnt, 1)))
+                               ELSE AVG(eh.calificacion_100)
+                           END AS promedio
                     FROM hitos h
                     INNER JOIN evaluaciones_hito eh ON eh.hito_id = h.id
-                    WHERE h.activo = 1 AND h.eliminado_en IS NULL
+                    LEFT JOIN (
+                        SELECT hito_id, COUNT(*) AS cnt
+                        FROM hito_materias
+                        GROUP BY hito_id
+                    ) hmc ON hmc.hito_id = h.id
+                    WHERE h.activo = 1
+                      AND h.eliminado_en IS NULL
+                      AND eh.calificacion_100 IS NOT NULL
+                      AND (
+                          hmc.cnt IS NULL
+                          OR EXISTS (
+                              SELECT 1 FROM hito_materias hm1
+                              WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = eh.materia_grupo_id
+                          )
+                      )
                     GROUP BY h.proyecto_id
                 ) ev ON ev.proyecto_id = pt.id
                 WHERE pt.activo = 1

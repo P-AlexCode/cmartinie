@@ -82,7 +82,8 @@ class DirectivoComunicadosModel
     public function obtenerComunicadoPorId(int $id): ?array
     {
         $stmt = $this->db->prepare(
-            "SELECT id, titulo, archivo_adjunto_url, activo
+            "SELECT id, titulo, audiencia, filtro_semestre, filtro_grupo, filtro_materia_id,
+                    fecha_expiracion, archivo_adjunto_url, activo
              FROM comunicados
              WHERE id = :id AND eliminado_en IS NULL
              LIMIT 1"
@@ -90,6 +91,121 @@ class DirectivoComunicadosModel
         $stmt->execute([':id' => $id]);
         $row = $stmt->fetch();
         return $row ?: null;
+    }
+
+    public function usuarioPuedeVerComunicado(array $com, int $usuarioId, string $rolClave): bool
+    {
+        if (in_array($rolClave, ['directivo', 'coordinacion_academica'], true)) {
+            return true;
+        }
+
+        if ((int)($com['activo'] ?? 0) !== 1) {
+            return false;
+        }
+
+        $audiencia = (string)($com['audiencia'] ?? '');
+        $audienciaValida = match ($rolClave) {
+            'docente' => in_array($audiencia, ['Toda la Comunidad Escolar', 'Solo Docentes'], true),
+            'alumno'  => in_array($audiencia, ['Toda la Comunidad Escolar', 'Solo Alumnos'], true),
+            'tutor'   => in_array($audiencia, ['Toda la Comunidad Escolar', 'Solo Tutores / Padres'], true),
+            default   => false,
+        };
+
+        if (!$audienciaValida) {
+            return false;
+        }
+
+        $sem = $com['filtro_semestre'] !== null ? (int)$com['filtro_semestre'] : null;
+        $gpo = !empty($com['filtro_grupo']) ? (string)$com['filtro_grupo'] : null;
+        $mid = $com['filtro_materia_id'] !== null ? (int)$com['filtro_materia_id'] : null;
+
+        if ($sem === null && $gpo === null && $mid === null) {
+            return true;
+        }
+
+        if ($rolClave === 'alumno') {
+            $sql = "SELECT COUNT(*)
+                    FROM perfiles_alumno pa
+                    LEFT JOIN inscripciones_clase ic ON ic.alumno_id = pa.usuario_id AND ic.activo = 1
+                    WHERE pa.usuario_id = :uid";
+            $params = [':uid' => $usuarioId];
+            if ($sem !== null) {
+                $sql .= " AND pa.semestre = :sem";
+                $params[':sem'] = $sem;
+            }
+            if ($gpo !== null) {
+                $sql .= " AND pa.grupo_codigo = :gpo";
+                $params[':gpo'] = $gpo;
+            }
+            if ($mid !== null) {
+                $sql .= " AND ic.materia_grupo_id = :mid";
+                $params[':mid'] = $mid;
+            }
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute($params);
+            return (int)$stmt->fetchColumn() > 0;
+        }
+
+        if ($rolClave === 'docente') {
+            $sql = "SELECT COUNT(*)
+                    FROM materias_grupos mg
+                    WHERE mg.docente_id = :uid
+                      AND mg.activo = 1
+                      AND mg.eliminado_en IS NULL";
+            $params = [':uid' => $usuarioId];
+            if ($sem !== null) {
+                $sql .= " AND mg.semestre = :sem";
+                $params[':sem'] = $sem;
+            }
+            if ($gpo !== null) {
+                $sql .= " AND mg.grupo_codigo = :gpo";
+                $params[':gpo'] = $gpo;
+            }
+            if ($mid !== null) {
+                $sql .= " AND mg.id = :mid";
+                $params[':mid'] = $mid;
+            }
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute($params);
+            return (int)$stmt->fetchColumn() > 0;
+        }
+
+        if ($rolClave === 'tutor') {
+            $sql = "SELECT COUNT(*)
+                    FROM tutor_alumno ta
+                    INNER JOIN perfiles_alumno pa ON pa.usuario_id = ta.alumno_id
+                    LEFT JOIN inscripciones_clase ic ON ic.alumno_id = ta.alumno_id AND ic.activo = 1
+                    WHERE ta.tutor_id = :uid
+                      AND ta.activo = 1";
+            $params = [':uid' => $usuarioId];
+            if ($sem !== null) {
+                $sql .= " AND pa.semestre = :sem";
+                $params[':sem'] = $sem;
+            }
+            if ($gpo !== null) {
+                $sql .= " AND pa.grupo_codigo = :gpo";
+                $params[':gpo'] = $gpo;
+            }
+            if ($mid !== null) {
+                $sql .= " AND ic.materia_grupo_id = :mid";
+                $params[':mid'] = $mid;
+            }
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute($params);
+            return (int)$stmt->fetchColumn() > 0;
+        }
+
+        return false;
+    }
+
+    public function registrarLecturaComunicado(int $comunicadoId, int $usuarioId): void
+    {
+        $this->db->prepare(
+            "INSERT IGNORE INTO comunicado_lecturas (comunicado_id, usuario_id) VALUES (:cid, :uid)"
+        )->execute([
+            ':cid' => $comunicadoId,
+            ':uid' => $usuarioId,
+        ]);
     }
 
     public function crearComunicado(array $d, int $actorId, string $ip): array
