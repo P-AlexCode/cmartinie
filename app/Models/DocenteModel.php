@@ -312,7 +312,7 @@ class DocenteModel
             $divisor = $num > 0 ? $num : 1;
             $h['total_materias_hito'] = $divisor;
             $h['peso_en_materia']     = round($peso / $divisor, 2);
-            $h['xp_en_materia']       = max(25, (int)round($xpBase / $divisor));
+            $h['xp_en_materia']       = max(25, (int)round(($xpBase * 0.60) / $divisor));
             $h['compartido_con']      = $otras;
         }
         unset($h);
@@ -418,15 +418,15 @@ class DocenteModel
         }
 
         $divisorMaterias = !empty($hmIds) ? count($hmIds) : 1;
-        $xpBaseRaw       = max(50, (int)($hito['xp_base'] ?? 200));
-        $xpBase          = max(25, (int)round($xpBaseRaw / $divisorMaterias));
+        $xpBaseRaw       = max(50, (int)($hito['xp_base'] ?? 150));
+        $xpBase          = max(25, (int)round(($xpBaseRaw * 0.60) / $divisorMaterias));
 
         $escala = [
-            'Estrategico' => ['calif' => 100.00, 'xp' => (int)round($xpBase * 1.25), 'label' => 'Estratégico'],
-            'Autonomo'    => ['calif' => 90.00,  'xp' => (int)round($xpBase * 1.00), 'label' => 'Autónomo'],
-            'Resolutivo'  => ['calif' => 80.00,  'xp' => (int)round($xpBase * 0.75), 'label' => 'Resolutivo'],
-            'Receptivo'   => ['calif' => 70.00,  'xp' => (int)round($xpBase * 0.50), 'label' => 'Receptivo'],
-            'Preformal'   => ['calif' => 50.00,  'xp' => 0,                          'label' => 'Preformal'],
+            'Estrategico' => ['calif' => 100.00, 'xp' => (int)round($xpBase * 1.25), 'plumas' => max(8, (int)round(35 / $divisorMaterias)), 'label' => 'Estratégico'],
+            'Autonomo'    => ['calif' => 90.00,  'xp' => (int)round($xpBase * 1.00), 'plumas' => max(6, (int)round(25 / $divisorMaterias)), 'label' => 'Autónomo'],
+            'Resolutivo'  => ['calif' => 80.00,  'xp' => (int)round($xpBase * 0.75), 'plumas' => max(5, (int)round(18 / $divisorMaterias)), 'label' => 'Resolutivo'],
+            'Receptivo'   => ['calif' => 70.00,  'xp' => (int)round($xpBase * 0.50), 'plumas' => max(4, (int)round(10 / $divisorMaterias)), 'label' => 'Receptivo'],
+            'Preformal'   => ['calif' => 50.00,  'xp' => 0,                          'plumas' => 0,                                           'label' => 'Preformal'],
         ];
 
         // Evaluación por rúbrica analítica (si el docente seleccionó criterios)
@@ -617,15 +617,45 @@ class DocenteModel
                 );
             }
 
+            $plumasGanadas   = 0;
+            $escudoConsumido = false;
+
             if ($estadoFinal === 'aprobada' && !$eraAprobada) {
+                $plumasGanadas = (int)($escala[$nivel]['plumas'] ?? 0);
+
+                if ($plumasGanadas > 0) {
+                    $this->db->prepare(
+                        "UPDATE perfiles_alumno
+                         SET plumas_doradas = plumas_doradas + :plu,
+                             energia_juegos = LEAST(5, energia_juegos + 1)
+                         WHERE usuario_id = :al"
+                    )->execute([
+                        ':plu' => $plumasGanadas,
+                        ':al'  => $alumnoId,
+                    ]);
+                }
+
                 if ($aTiempo === 1) {
                     $this->db->prepare(
                         "UPDATE perfiles_alumno SET racha_entregas_tiempo = racha_entregas_tiempo + 1 WHERE usuario_id = :al"
                     )->execute([':al' => $alumnoId]);
                 } else {
-                    $this->db->prepare(
-                        "UPDATE perfiles_alumno SET racha_entregas_tiempo = 0 WHERE usuario_id = :al"
-                    )->execute([':al' => $alumnoId]);
+                    $stmtEsc = $this->db->prepare(
+                        "SELECT escudos_racha, racha_entregas_tiempo FROM perfiles_alumno WHERE usuario_id = :al LIMIT 1"
+                    );
+                    $stmtEsc->execute([':al' => $alumnoId]);
+                    $escRow = $stmtEsc->fetch() ?: ['escudos_racha' => 0, 'racha_entregas_tiempo' => 0];
+
+                    if ((int)$escRow['escudos_racha'] > 0 && (int)$escRow['racha_entregas_tiempo'] > 0) {
+                        $this->db->prepare(
+                            "UPDATE perfiles_alumno SET escudos_racha = escudos_racha - 1 WHERE usuario_id = :al"
+                        )->execute([':al' => $alumnoId]);
+                        $escudoConsumido = true;
+                    } else {
+                        $this->db->prepare(
+                            "UPDATE perfiles_alumno SET racha_entregas_tiempo = 0 WHERE usuario_id = :al"
+                        )->execute([':al' => $alumnoId]);
+                    }
                 }
             }
 
@@ -645,7 +675,16 @@ class DocenteModel
                 default            => 'marcó en revisión',
             };
 
-            $msgAlumno = "{$docenteNombre} {$estadoTexto} {$hito['hito_nombre']} ({$hito['proyecto_nombre']}) con nivel {$labelNivel}" . ($xpDelta > 0 ? " (+{$xpDelta} XP)." : '.');
+            $extras = [];
+            if ($xpDelta > 0) {
+                $extras[] = "+{$xpDelta} XP";
+            }
+            if ($plumasGanadas > 0) {
+                $extras[] = "+{$plumasGanadas} Plumas";
+            }
+            $sufijoPremio = !empty($extras) ? ' (' . implode(', ', $extras) . ').' : '.';
+
+            $msgAlumno = "{$docenteNombre} {$estadoTexto} {$hito['hito_nombre']} ({$hito['proyecto_nombre']}) con nivel {$labelNivel}{$sufijoPremio}";
             $this->db->prepare(
                 "INSERT INTO notificaciones (usuario_id, categoria, tipo, titulo, mensaje, url_destino, leida)
                  VALUES (:uid, 'evaluaciones', 'evaluacion', 'Evaluación Registrada', :msg, :url, 0)"
@@ -654,6 +693,13 @@ class DocenteModel
                 ':msg' => mb_substr($msgAlumno, 0, 255),
                 ':url' => '/alumno/clase/' . $materiaId,
             ]);
+
+            if ($escudoConsumido) {
+                $this->db->prepare(
+                    "INSERT INTO notificaciones (usuario_id, categoria, tipo, titulo, mensaje, url_destino, leida)
+                     VALUES (:uid, 'evaluaciones', 'insignia', 'Escudo de Racha Activado', 'Tu Escudo de Racha protegió tu conteo de entregas puntuales tras esta revisión.', '/alumno/personaje', 0)"
+                )->execute([':uid' => $alumnoId]);
+            }
 
             $stmtAl = $this->db->prepare(
                 "SELECT TRIM(CONCAT(u.nombre, ' ', u.apellidos)) AS nombre, pa.matricula
@@ -964,15 +1010,72 @@ class DocenteModel
 
         // 12. Leyenda Martinie (se evalúa al final tras sumar XP de insignias previas)
         if ($todoAl100) {
-            $metaLeyenda = $this->obtenerMetaInsignia('leyenda_martinie', 1500);
-            $stmtXpFin = $this->db->prepare("SELECT xp_total FROM perfiles_alumno WHERE usuario_id = :al LIMIT 1");
+            $metaLeyenda = $this->obtenerMetaInsignia('leyenda_martinie', 15000);
+            $stmtXpFin   = $this->db->prepare("SELECT xp_total FROM perfiles_alumno WHERE usuario_id = :al LIMIT 1");
             $stmtXpFin->execute([':al' => $alumnoId]);
             if ((int)$stmtXpFin->fetchColumn() >= $metaLeyenda) {
                 $this->intentarOtorgarInsignia($alumnoId, 'leyenda_martinie', $desbloqueadas);
             }
         }
 
+        // 13. Insignias personalizadas adicionales creadas desde el CRUD Directivo
+        $this->evaluarInsigniasPersonalizadas($alumnoId, $desbloqueadas);
+
         return $desbloqueadas;
+    }
+
+    private function evaluarInsigniasPersonalizadas(int $alumnoId, array &$desbloqueadas): void
+    {
+        $stmtPend = $this->db->prepare(
+            "SELECT i.clave, i.tipo_criterio, i.valor_meta
+             FROM insignias i
+             WHERE i.activo = 1
+               AND i.tipo_criterio IN ('xp_acumulado', 'hitos_aprobados_total', 'racha_entregas', 'fases_destacadas_acumuladas')
+               AND NOT EXISTS (
+                   SELECT 1 FROM alumno_insignias ai
+                   WHERE ai.alumno_id = :al AND ai.insignia_id = i.id
+               )"
+        );
+        $stmtPend->execute([':al' => $alumnoId]);
+        $pendientes = $stmtPend->fetchAll();
+
+        if (empty($pendientes)) {
+            return;
+        }
+
+        $stmtPerf = $this->db->prepare(
+            "SELECT xp_total, racha_entregas_tiempo FROM perfiles_alumno WHERE usuario_id = :al LIMIT 1"
+        );
+        $stmtPerf->execute([':al' => $alumnoId]);
+        $perf = $stmtPerf->fetch() ?: ['xp_total' => 0, 'racha_entregas_tiempo' => 0];
+
+        $stmtTotApr = $this->db->prepare(
+            "SELECT COUNT(*) FROM evaluaciones_hito WHERE alumno_id = :al AND estado = 'aprobada'"
+        );
+        $stmtTotApr->execute([':al' => $alumnoId]);
+        $hitosAprobados = (int)$stmtTotApr->fetchColumn();
+
+        $stmtDest = $this->db->prepare(
+            "SELECT COUNT(*) FROM evaluaciones_hito
+             WHERE alumno_id = :al AND estado = 'aprobada' AND nivel_dominio IN ('Autonomo', 'Estrategico')"
+        );
+        $stmtDest->execute([':al' => $alumnoId]);
+        $fasesDest = (int)$stmtDest->fetchColumn();
+
+        foreach ($pendientes as $p) {
+            $meta   = max(1, (int)$p['valor_meta']);
+            $cumple = match ($p['tipo_criterio']) {
+                'xp_acumulado'                => (int)$perf['xp_total'] >= $meta,
+                'hitos_aprobados_total'       => $hitosAprobados >= $meta,
+                'racha_entregas'              => (int)$perf['racha_entregas_tiempo'] >= $meta,
+                'fases_destacadas_acumuladas' => $fasesDest >= $meta,
+                default                       => false,
+            };
+
+            if ($cumple) {
+                $this->intentarOtorgarInsignia($alumnoId, (string)$p['clave'], $desbloqueadas);
+            }
+        }
     }
 
     private function obtenerMetaInsignia(string $clave, int $default): int
@@ -1008,18 +1111,31 @@ class DocenteModel
              VALUES (:al, :iid, 1)"
         )->execute([':al' => $alumnoId, ':iid' => $insId]);
 
+        $this->db->prepare(
+            "UPDATE perfiles_alumno SET plumas_doradas = plumas_doradas + 25 WHERE usuario_id = :al"
+        )->execute([':al' => $alumnoId]);
+
         $xpExtra = (int)$ins['xp_extra'];
         if ($xpExtra > 0) {
             $this->sumarXpAlumno($alumnoId, $xpExtra, 'Insignia: ' . $ins['nombre'], 'insignia', $insId);
         }
 
-        $msg = "Has desbloqueado automáticamente la medalla {$ins['nombre']} ({$ins['beneficio_texto']}).";
+        $stmtTieneTraje = $this->db->prepare(
+            "SELECT COUNT(*) FROM insignia_trajes WHERE insignia_id = :iid"
+        );
+        $stmtTieneTraje->execute([':iid' => $insId]);
+        $tieneTraje = (int)$stmtTieneTraje->fetchColumn() > 0;
+
+        $msg = "Has desbloqueado automáticamente la medalla {$ins['nombre']} ({$ins['beneficio_texto']}) +25 Plumas Doradas.";
+        $url = $tieneTraje ? '/alumno/personaje' : '/alumno/insignias';
+
         $this->db->prepare(
             "INSERT INTO notificaciones (usuario_id, categoria, tipo, titulo, mensaje, url_destino, leida)
-             VALUES (:al, 'evaluaciones', 'insignia', 'Nueva Insignia Desbloqueada', :msg, '/alumno/insignias', 0)"
+             VALUES (:al, 'evaluaciones', 'insignia', 'Nueva Insignia Desbloqueada', :msg, :url, 0)"
         )->execute([
             ':al'  => $alumnoId,
             ':msg' => mb_substr($msg, 0, 255),
+            ':url' => $url,
         ]);
 
         $desbloqueadas[] = $ins['nombre'];

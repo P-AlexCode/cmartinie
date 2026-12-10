@@ -142,7 +142,9 @@ use App\Core\Security;
                                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 10px; background: var(--bg-body); border: 1px solid var(--border);">
                                         <div style="min-width: 0;">
                                             <div style="font-size: 13px; font-weight: 600; color: var(--text-dark);">
-                                                <?= Security::e($m['nombre_completo']) ?>
+                                                <a href="/perfil/alumno/<?= (int)$m['alumno_id'] ?>" style="color: inherit; text-decoration: none;" title="Ver perfil público del estudiante">
+                                                    <?= Security::e($m['nombre_completo']) ?>
+                                                </a>
                                                 <?php if ((int)$m['es_lider'] === 1): ?>
                                                     <span class="badge resolutivo" style="margin-left: 4px; font-size: 10.5px;">Líder</span>
                                                 <?php endif; ?>

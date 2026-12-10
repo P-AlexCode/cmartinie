@@ -69,7 +69,6 @@ class DocenteParticipacionModel
         ?float $califManual,
         string $observaciones,
         string $ip
-        
     ): array {
         $stmtInsc = $this->db->prepare(
             "SELECT COUNT(*)
@@ -81,12 +80,13 @@ class DocenteParticipacionModel
         if ((int)$stmtInsc->fetchColumn() === 0) {
             throw new RuntimeException('El estudiante seleccionado no está inscrito en esta clase.');
         }
+
         $escala = [
-            'Estrategico' => ['calif' => 100.00, 'xp' => 40],
-            'Autonomo'    => ['calif' => 90.00,  'xp' => 30],
-            'Resolutivo'  => ['calif' => 80.00,  'xp' => 20],
-            'Receptivo'   => ['calif' => 70.00,  'xp' => 10],
-            'Preformal'   => ['calif' => 50.00,  'xp' => 0],
+            'Estrategico' => ['calif' => 100.00, 'xp' => 20, 'plumas' => 15],
+            'Autonomo'    => ['calif' => 90.00,  'xp' => 15, 'plumas' => 10],
+            'Resolutivo'  => ['calif' => 80.00,  'xp' => 10, 'plumas' => 6],
+            'Receptivo'   => ['calif' => 70.00,  'xp' => 5,  'plumas' => 3],
+            'Preformal'   => ['calif' => 50.00,  'xp' => 0,  'plumas' => 0],
         ];
 
         if (!isset($escala[$nivelColab])) {
@@ -108,7 +108,9 @@ class DocenteParticipacionModel
             $stmtPrev->execute([':mg' => $materiaGrupoId, ':al' => $alumnoId, ':fec' => $fecha]);
             $prevId = $stmtPrev->fetchColumn();
 
-            $xpOtorgado = 0;
+            $xpOtorgado     = 0;
+            $plumasOtorgado = 0;
+
             if ($prevId !== false) {
                 $partId = (int)$prevId;
                 $this->db->prepare(
@@ -137,36 +139,40 @@ class DocenteParticipacionModel
                     ':niv' => $nivelColab,
                     ':obs' => trim($observaciones) !== '' ? mb_substr(trim($observaciones), 0, 255) : null,
                 ]);
-                $partId     = (int)$this->db->lastInsertId();
-                $xpOtorgado = $escala[$nivelColab]['xp'];
+                $partId         = (int)$this->db->lastInsertId();
+                $xpOtorgado     = $escala[$nivelColab]['xp'];
+                $plumasOtorgado = $escala[$nivelColab]['plumas'];
 
-                if ($xpOtorgado > 0) {
-                    $this->db->prepare("UPDATE perfiles_alumno SET xp_total = xp_total + :xp WHERE usuario_id = :al")
-                             ->execute([':xp' => $xpOtorgado, ':al' => $alumnoId]);
+                if ($xpOtorgado > 0 || $plumasOtorgado > 0) {
+                    $bonusEnergia = in_array($nivelColab, ['Resolutivo', 'Autonomo', 'Estrategico'], true) ? 1 : 0;
 
                     $this->db->prepare(
-                        "INSERT INTO historial_xp (alumno_id, xp, motivo, origen, referencia_id)
-                         VALUES (:al, :xp, :mot, 'participacion', :ref)"
+                        "UPDATE perfiles_alumno
+                         SET xp_total = xp_total + :xp,
+                             plumas_doradas = plumas_doradas + :plu,
+                             energia_juegos = LEAST(5, energia_juegos + :en)
+                         WHERE usuario_id = :al"
                     )->execute([
-                        ':al'  => $alumnoId,
                         ':xp'  => $xpOtorgado,
-                        ':mot' => "Participación en aula ({$nivelColab}) - {$fecha}",
-                        ':ref' => $partId,
+                        ':plu' => $plumasOtorgado,
+                        ':en'  => $bonusEnergia,
+                        ':al'  => $alumnoId,
                     ]);
 
-                    $stmtXp = $this->db->prepare("SELECT xp_total FROM perfiles_alumno WHERE usuario_id = :al LIMIT 1");
-                    $stmtXp->execute([':al' => $alumnoId]);
-                    $xpTot = (int)$stmtXp->fetchColumn();
-
-                    $stmtNiv = $this->db->prepare(
-                        "SELECT id FROM niveles_gamificacion WHERE activo = 1 AND xp_minimo <= :xp ORDER BY xp_minimo DESC LIMIT 1"
-                    );
-                    $stmtNiv->execute([':xp' => $xpTot]);
-                    $nivId = $stmtNiv->fetchColumn();
-                    if ($nivId !== false) {
-                        $this->db->prepare("UPDATE perfiles_alumno SET nivel_id = :nid WHERE usuario_id = :al")
-                                 ->execute([':nid' => (int)$nivId, ':al' => $alumnoId]);
+                    if ($xpOtorgado > 0) {
+                        $this->db->prepare(
+                            "INSERT INTO historial_xp (alumno_id, xp, motivo, origen, referencia_id)
+                             VALUES (:al, :xp, :mot, 'participacion', :ref)"
+                        )->execute([
+                            ':al'  => $alumnoId,
+                            ':xp'  => $xpOtorgado,
+                            ':mot' => "Participación en aula ({$nivelColab}) - {$fecha}",
+                            ':ref' => $partId,
+                        ]);
                     }
+
+                    $this->recalcularNivelAlumno($alumnoId);
+                    $this->evaluarInsigniasParticipacion($alumnoId);
                 }
             }
 
@@ -180,12 +186,96 @@ class DocenteParticipacionModel
             ]);
 
             $this->db->commit();
-            return ['id' => $partId, 'xp' => $xpOtorgado];
+            return ['id' => $partId, 'xp' => $xpOtorgado, 'plumas' => $plumasOtorgado];
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
             }
             throw $e;
+        }
+    }
+
+    private function recalcularNivelAlumno(int $alumnoId): void
+    {
+        $stmtXp = $this->db->prepare("SELECT xp_total FROM perfiles_alumno WHERE usuario_id = :al LIMIT 1");
+        $stmtXp->execute([':al' => $alumnoId]);
+        $xpTot = (int)$stmtXp->fetchColumn();
+
+        $stmtNiv = $this->db->prepare(
+            "SELECT id FROM niveles_gamificacion WHERE activo = 1 AND xp_minimo <= :xp ORDER BY xp_minimo DESC LIMIT 1"
+        );
+        $stmtNiv->execute([':xp' => $xpTot]);
+        $nivId = $stmtNiv->fetchColumn();
+        if ($nivId !== false) {
+            $this->db->prepare("UPDATE perfiles_alumno SET nivel_id = :nid WHERE usuario_id = :al")
+                     ->execute([':nid' => (int)$nivId, ':al' => $alumnoId]);
+        }
+    }
+
+    private function evaluarInsigniasParticipacion(int $alumnoId): void
+    {
+        $stmtCnt = $this->db->prepare(
+            "SELECT COUNT(*) FROM participacion_clase
+             WHERE alumno_id = :al AND nivel_colaboracion IN ('Autonomo', 'Estrategico')"
+        );
+        $stmtCnt->execute([':al' => $alumnoId]);
+        $partDest = (int)$stmtCnt->fetchColumn();
+
+        $stmtXp = $this->db->prepare("SELECT xp_total FROM perfiles_alumno WHERE usuario_id = :al LIMIT 1");
+        $stmtXp->execute([':al' => $alumnoId]);
+        $xpTot = (int)$stmtXp->fetchColumn();
+
+        $stmtIns = $this->db->prepare(
+            "SELECT i.id, i.nombre, i.beneficio_texto, i.tipo_criterio, i.valor_meta, i.xp_extra
+             FROM insignias i
+             WHERE i.activo = 1
+               AND i.tipo_criterio IN ('participaciones_destacadas', 'xp_acumulado')
+               AND NOT EXISTS (
+                   SELECT 1 FROM alumno_insignias ai
+                   WHERE ai.alumno_id = :al AND ai.insignia_id = i.id
+               )"
+        );
+        $stmtIns->execute([':al' => $alumnoId]);
+
+        foreach ($stmtIns->fetchAll() as $ins) {
+            $cumple = ($ins['tipo_criterio'] === 'participaciones_destacadas' && $partDest >= (int)$ins['valor_meta'])
+                   || ($ins['tipo_criterio'] === 'xp_acumulado' && $xpTot >= (int)$ins['valor_meta']);
+
+            if (!$cumple) {
+                continue;
+            }
+
+            $insId = (int)$ins['id'];
+            $this->db->prepare(
+                "INSERT INTO alumno_insignias (alumno_id, insignia_id, visible_en_perfil)
+                 VALUES (:al, :iid, 1)"
+            )->execute([':al' => $alumnoId, ':iid' => $insId]);
+
+            $xpExtra = (int)$ins['xp_extra'];
+            if ($xpExtra > 0) {
+                $this->db->prepare("UPDATE perfiles_alumno SET xp_total = xp_total + :xp, plumas_doradas = plumas_doradas + 20 WHERE usuario_id = :al")
+                         ->execute([':xp' => $xpExtra, ':al' => $alumnoId]);
+                $this->db->prepare(
+                    "INSERT INTO historial_xp (alumno_id, xp, motivo, origen, referencia_id)
+                     VALUES (:al, :xp, :mot, 'insignia', :ref)"
+                )->execute([
+                    ':al'  => $alumnoId,
+                    ':xp'  => $xpExtra,
+                    ':mot' => 'Insignia: ' . $ins['nombre'],
+                    ':ref' => $insId,
+                ]);
+                $xpTot += $xpExtra;
+                $this->recalcularNivelAlumno($alumnoId);
+            }
+
+            $msg = "Has desbloqueado la medalla {$ins['nombre']} ({$ins['beneficio_texto']}).";
+            $this->db->prepare(
+                "INSERT INTO notificaciones (usuario_id, categoria, tipo, titulo, mensaje, url_destino, leida)
+                 VALUES (:al, 'evaluaciones', 'insignia', 'Nueva Insignia Desbloqueada', :msg, '/alumno/insignias', 0)"
+            )->execute([
+                ':al'  => $alumnoId,
+                ':msg' => mb_substr($msg, 0, 255),
+            ]);
         }
     }
 }

@@ -232,8 +232,12 @@ $colorHero = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$clase['color_hex']) ? $c
                                         data-retro="<?= Security::e($al['retroalimentacion'] ?? '') ?>">
                                         <td><strong><?= Security::e($al['matricula']) ?></strong></td>
                                         <td>
-                                            <div style="font-weight: 600;"><?= Security::e($al['nombre_completo']) ?></div>
-                                            <small style="color: var(--text-muted);">Nivel <?= (int)$al['numero_nivel'] ?> (<?= number_format((int)$al['xp_total']) ?> XP)</small>
+                                            <a href="/perfil/alumno/<?= (int)$al['alumno_id'] ?>"
+                                               style="font-weight: 600; color: var(--text-dark); text-decoration: none;"
+                                               title="Ver perfil público del estudiante">
+                                                <?= Security::e($al['nombre_completo']) ?>
+                                            </a>
+                                            <small style="display: block; color: var(--text-muted);">Nivel <?= (int)$al['numero_nivel'] ?> (<?= number_format((int)$al['xp_total']) ?> XP)</small>
                                         </td>
                                         <td><span class="badge <?= $estadoClass ?>"><?= Security::e($estadoLabel) ?></span></td>
                                         <td>

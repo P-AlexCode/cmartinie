@@ -56,7 +56,7 @@ class AlumnoGestionPresenter
             $evals[] = $ev;
         }
 
-        $xpRaw = $this->gestionModel->obtenerHistorialXp($alumnoId);
+        $xpRaw       = $this->gestionModel->obtenerHistorialXp($alumnoId);
         $historialXp = [];
         foreach ($xpRaw as $x) {
             $x['fecha_legible'] = $this->formatearFechaHora($x['creado_en']);
@@ -77,10 +77,10 @@ class AlumnoGestionPresenter
         $base     = $this->datosBaseLayout($alumnoId, 'insignias', 'Insignias y Recompensas - Colegio Martinie', 'VITRINA DE RECOMPENSAS');
         $cicloId  = $this->cicloActualId($base['configColegio']);
 
-        $perfil      = $this->alumnoModel->obtenerPerfilGamificado($alumnoId);
-        $perfilCfg   = $this->gestionModel->obtenerPerfilConfig($alumnoId);
-        $catalogo    = $this->gestionModel->obtenerCatalogoInsigniasAlumno($alumnoId);
-        $metricas    = $this->gestionModel->obtenerMetricasProgresoInsignias($alumnoId, $cicloId);
+        $perfil    = $this->alumnoModel->obtenerPerfilGamificado($alumnoId);
+        $perfilCfg = $this->gestionModel->obtenerPerfilConfig($alumnoId);
+        $catalogo  = $this->gestionModel->obtenerCatalogoInsigniasAlumno($alumnoId);
+        $metricas  = $this->gestionModel->obtenerMetricasProgresoInsignias($alumnoId, $cicloId);
 
         $desbloqueadas = [];
         $bloqueadas    = [];
@@ -130,7 +130,7 @@ class AlumnoGestionPresenter
                 ? 'Insignia marcada como visible en tu perfil.'
                 : 'Insignia ocultada de tu perfil público.';
         } catch (Throwable $e) {
-            Security::mensajeSeguro($e, __METHOD__, 'No se pudo completar la acción solicitada.');
+            $_SESSION['flash_error'] = Security::mensajeSeguro($e, __METHOD__, 'No se pudo actualizar la visibilidad de la insignia.');
         }
 
         header('Location: /alumno/insignias');
@@ -148,13 +148,18 @@ class AlumnoGestionPresenter
         $alumnoId   = (int)($_SESSION['usuario']['id'] ?? 0);
         $insigniaId = (int)($_POST['insignia_id'] ?? 0);
         $materiaRaw = (int)($_POST['materia_grupo_id'] ?? 0);
-        $materiaId  = $materiaRaw > 0 ? $materiaRaw : null;
+
+        if ($materiaRaw <= 0) {
+            $_SESSION['flash_error'] = 'Selecciona la materia donde quieres aplicar tu beneficio para enviarlo a su docente.';
+            header('Location: /alumno/insignias');
+            exit;
+        }
 
         try {
-            $beneficio = $this->gestionModel->solicitarCanjeBeneficio($alumnoId, $insigniaId, $materiaId, Security::clientIp());
-            $_SESSION['flash_exito'] = "Solicitud enviada para canjear \"{$beneficio}\". Coordinación Académica revisará tu solicitud.";
+            $res = $this->gestionModel->solicitarCanjeBeneficio($alumnoId, $insigniaId, $materiaRaw, Security::clientIp());
+            $_SESSION['flash_exito'] = "Solicitud enviada a {$res['docente']} ({$res['clase']}) para aplicar \"{$res['beneficio']}\".";
         } catch (Throwable $e) {
-            Security::mensajeSeguro($e, __METHOD__, 'No se pudo completar la acción solicitada.');
+            $_SESSION['flash_error'] = Security::mensajeSeguro($e, __METHOD__, 'No se pudo enviar la solicitud de canje.');
         }
 
         header('Location: /alumno/insignias');
@@ -205,9 +210,10 @@ class AlumnoGestionPresenter
             if ((int)($e->errorInfo[1] ?? 0) === 1062) {
                 $this->redirigirConfig('perfil', null, 'El correo electrónico ingresado ya está en uso por otra cuenta.');
             }
+            Security::logError(__METHOD__, $e);
             $this->redirigirConfig('perfil', null, 'No se pudo actualizar tu perfil.');
         } catch (Throwable $e) {
-            Security::mensajeSeguro($e, __METHOD__, 'No se pudo completar la acción solicitada.');
+            $this->redirigirConfig('perfil', null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo actualizar tu perfil.'));
         }
     }
 
@@ -293,12 +299,12 @@ class AlumnoGestionPresenter
         }
 
         try {
-            $this->gestionModel->actualizarPassword($usuarioIdActual, $actual, $nueva, Security::clientIp());
+            $this->gestionModel->actualizarPassword($alumnoId, $actual, $nueva, Security::clientIp());
             session_regenerate_id(true);
             Security::rotateCsrfToken();
             $this->redirigirConfig('seguridad', 'Contraseña actualizada exitosamente.');
         } catch (RuntimeException $e) {
-            Security::mensajeSeguro($e, __METHOD__, 'No se pudo completar la acción solicitada.');
+            $this->redirigirConfig('seguridad', null, Security::mensajeSeguro($e, __METHOD__, 'No se pudo actualizar tu contraseña.'));
         } catch (Throwable $e) {
             Security::logError(__METHOD__, $e);
             $this->redirigirConfig('seguridad', null, 'No se pudo actualizar tu contraseña. Intenta nuevamente.');

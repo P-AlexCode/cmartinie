@@ -104,6 +104,7 @@ $clasesAbierto    = $paginaActiva === 'clase';
             <a href="/docente/equipos" class="nav-item <?= $paginaActiva === 'equipos' ? 'active' : '' ?>">Equipos de trabajo</a>
             <a href="/docente/rubricas" class="nav-item <?= $paginaActiva === 'rubricas' ? 'active' : '' ?>">Rúbricas analíticas</a>
             <a href="/docente/participacion" class="nav-item <?= $paginaActiva === 'participacion' ? 'active' : '' ?>">Participación en aula</a>
+            <a href="/docente/canjes" class="nav-item <?= $paginaActiva === 'canjes' ? 'active' : '' ?>">Canjes de beneficios</a>
             <a href="/docente/historial" class="nav-item <?= $paginaActiva === 'historial' ? 'active' : '' ?>">Historial de evaluación</a>
         </div>
 

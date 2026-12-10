@@ -43,8 +43,8 @@ class AlumnoGestionModel
             return [];
         }
 
-        $ids = array_map(fn($e) => (int)$e['id'], $evals);
-        $ph  = implode(',', array_fill(0, count($ids), '?'));
+        $ids     = array_map(fn($e) => (int)$e['id'], $evals);
+        $ph      = implode(',', array_fill(0, count($ids), '?'));
         $stmtRev = $this->db->prepare(
             "SELECT hr.evaluacion_hito_id, hr.estado_registrado, hr.nivel_dominio,
                     hr.calificacion_100, hr.retroalimentacion, hr.creado_en,
@@ -111,8 +111,12 @@ class AlumnoGestionModel
         return $stmt->fetchAll();
     }
 
-    public function solicitarCanjeBeneficio(int $alumnoId, int $insigniaId, ?int $materiaGrupoId, string $ip): string
+    public function solicitarCanjeBeneficio(int $alumnoId, int $insigniaId, ?int $materiaGrupoId, string $ip): array
     {
+        if ($materiaGrupoId === null || $materiaGrupoId <= 0) {
+            throw new RuntimeException('Debes seleccionar la materia donde deseas aplicar este beneficio.');
+        }
+
         $stmtIns = $this->db->prepare(
             "SELECT i.id, i.nombre, i.beneficio_texto
              FROM alumno_insignias ai
@@ -139,31 +143,30 @@ class AlumnoGestionModel
             throw new RuntimeException(
                 $prev['estado'] === 'aplicado'
                     ? 'El beneficio de esta insignia ya fue aplicado anteriormente.'
-                    : 'Ya tienes una solicitud de canje en revisión para esta insignia.'
+                    : 'Ya tienes una solicitud de canje pendiente de revisión con tu docente para esta insignia.'
             );
         }
 
-        $materiaValida = null;
-        $docenteNotif  = null;
-        $nombreClase   = 'Aplicación Institucional';
-
-        if ($materiaGrupoId !== null && $materiaGrupoId > 0) {
-            $stmtMat = $this->db->prepare(
-                "SELECT mg.id, mg.nombre, mg.grupo_codigo, mg.docente_id
-                 FROM inscripciones_clase ic
-                 INNER JOIN materias_grupos mg ON mg.id = ic.materia_grupo_id AND mg.activo = 1 AND mg.eliminado_en IS NULL
-                 WHERE ic.alumno_id = :al AND ic.materia_grupo_id = :mg AND ic.activo = 1
-                 LIMIT 1"
-            );
-            $stmtMat->execute([':al' => $alumnoId, ':mg' => $materiaGrupoId]);
-            $mat = $stmtMat->fetch();
-            if (!$mat) {
-                throw new RuntimeException('La clase seleccionada no corresponde a tus materias inscritas.');
-            }
-            $materiaValida = (int)$mat['id'];
-            $docenteNotif  = (int)$mat['docente_id'];
-            $nombreClase   = $mat['nombre'] . ' (Gpo ' . $mat['grupo_codigo'] . ')';
+        $stmtMat = $this->db->prepare(
+            "SELECT mg.id, mg.nombre, mg.grupo_codigo, mg.docente_id,
+                    TRIM(CONCAT(pd.titulo_academico, ' ', ud.nombre, ' ', ud.apellidos)) AS docente_nombre
+             FROM inscripciones_clase ic
+             INNER JOIN materias_grupos mg ON mg.id = ic.materia_grupo_id AND mg.activo = 1 AND mg.eliminado_en IS NULL
+             INNER JOIN usuarios ud ON ud.id = mg.docente_id
+             INNER JOIN perfiles_docente pd ON pd.usuario_id = mg.docente_id
+             WHERE ic.alumno_id = :al AND ic.materia_grupo_id = :mg AND ic.activo = 1
+             LIMIT 1"
+        );
+        $stmtMat->execute([':al' => $alumnoId, ':mg' => $materiaGrupoId]);
+        $mat = $stmtMat->fetch();
+        if (!$mat) {
+            throw new RuntimeException('La clase seleccionada no corresponde a tus materias inscritas.');
         }
+
+        $materiaValida = (int)$mat['id'];
+        $docenteNotif  = (int)$mat['docente_id'];
+        $docenteNombre = (string)$mat['docente_nombre'];
+        $nombreClase   = $mat['nombre'] . ' (Gpo ' . $mat['grupo_codigo'] . ')';
 
         if ($prev && $prev['estado'] === 'rechazado') {
             $this->db->prepare(
@@ -191,30 +194,35 @@ class AlumnoGestionModel
         $stmtAl->execute([':al' => $alumnoId]);
         $alNombre = (string)($stmtAl->fetchColumn() ?: 'Estudiante');
 
-        $descAlerta = "{$alNombre} solicitó canjear \"{$ins['beneficio_texto']}\" ({$ins['nombre']}) para {$nombreClase}.";
+        $descMsg = "{$alNombre} solicitó aplicar \"{$ins['beneficio_texto']}\" ({$ins['nombre']}) en {$nombreClase}.";
+
+        // Notificación directa al docente titular (es quien aprueba o rechaza el beneficio en su clase)
+        $this->db->prepare(
+            "INSERT INTO notificaciones (usuario_id, alumno_relacionado_id, categoria, tipo, titulo, mensaje, url_destino, leida)
+             VALUES (:doc, :al, 'evaluaciones', 'insignia', 'Solicitud de Canje en tu Materia', :msg, '/docente/canjes', 0)"
+        )->execute([
+            ':doc' => $docenteNotif,
+            ':al'  => $alumnoId,
+            ':msg' => mb_substr($descMsg, 0, 255),
+        ]);
+
+        // Registro informativo para seguimiento en panel directivo
         $this->db->prepare(
             "INSERT INTO alertas_tempranas (tipo, severidad, alumno_id, materia_grupo_id, titulo, descripcion, url_accion, leida, estado)
-             VALUES ('sistema', 'info', :al, :mg, 'Solicitud de Canje de Beneficio', :desc, '/directivo/gamificacion?tab=canjes', 0, 'activa')"
+             VALUES ('sistema', 'info', :al, :mg, 'Solicitud de Canje (Revisión Docente)', :desc, '/directivo/gamificacion?tab=canjes', 0, 'activa')"
         )->execute([
             ':al'   => $alumnoId,
             ':mg'   => $materiaValida,
-            ':desc' => mb_substr($descAlerta, 0, 255),
+            ':desc' => mb_substr($descMsg . " Asignada a {$docenteNombre}.", 0, 255),
         ]);
 
-        if ($docenteNotif !== null) {
-            $this->db->prepare(
-                "INSERT INTO notificaciones (usuario_id, alumno_relacionado_id, categoria, tipo, titulo, mensaje, url_destino, leida)
-                 VALUES (:doc, :al, 'academica', 'insignia', 'Solicitud de Beneficio ABP', :msg, :url, 0)"
-            )->execute([
-                ':doc' => $docenteNotif,
-                ':al'  => $alumnoId,
-                ':msg' => mb_substr($descAlerta, 0, 255),
-                ':url' => '/docente/clase/' . $materiaValida,
-            ]);
-        }
-
         $this->registrarBitacora($alumnoId, 'solicitar_canje_beneficio', 'canjes_beneficios', $canjeId, $ip);
-        return (string)$ins['beneficio_texto'];
+
+        return [
+            'beneficio' => (string)$ins['beneficio_texto'],
+            'clase'     => $nombreClase,
+            'docente'   => $docenteNombre,
+        ];
     }
 
     public function alternarVisibilidadInsignia(int $alumnoId, int $insigniaId, string $ip): int
@@ -264,7 +272,7 @@ class AlumnoGestionModel
 
     public function actualizarPerfil(int $alumnoId, array $d, string $ip): void
     {
-        $sql = "UPDATE usuarios SET nombre = :nom, apellidos = :ape, correo = :cor";
+        $sql    = "UPDATE usuarios SET nombre = :nom, apellidos = :ape, correo = :cor";
         $params = [
             ':nom' => $d['nombre'],
             ':ape' => $d['apellidos'],
@@ -356,7 +364,11 @@ class AlumnoGestionModel
                    WHERE eh.alumno_id = :al
                      AND eh.estado = 'aprobada'
                      AND h.orden IN (1, 2)
-                     AND mg.activo = 1";
+                     AND mg.activo = 1
+                     AND (
+                         NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                         OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = mg.id)
+                     )";
         $params = [':al' => $alumnoId];
         if ($cicloId !== null) {
             $sqlSin .= " AND mg.ciclo_id = :cid";
@@ -378,7 +390,11 @@ class AlumnoGestionModel
                    WHERE ic.alumno_id = :al
                      AND ic.activo = 1
                      AND mg.activo = 1
-                     AND mg.eliminado_en IS NULL";
+                     AND mg.eliminado_en IS NULL
+                     AND (
+                         NOT EXISTS (SELECT 1 FROM hito_materias hm0 WHERE hm0.hito_id = h.id)
+                         OR EXISTS (SELECT 1 FROM hito_materias hm1 WHERE hm1.hito_id = h.id AND hm1.materia_grupo_id = mg.id)
+                     )";
         if ($cicloId !== null) {
             $sqlTot .= " AND mg.ciclo_id = :cid";
         }
@@ -425,8 +441,6 @@ class AlumnoGestionModel
             "UPDATE notificaciones SET leida = 1 WHERE id = :id AND usuario_id = :uid"
         )->execute([':id' => $notifId, ':uid' => $alumnoId]);
     }
-
-
 
     public function actualizarPassword(int $alumnoId, string $actual, string $nueva, string $ip): void
     {

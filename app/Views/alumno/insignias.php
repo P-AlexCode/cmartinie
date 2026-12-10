@@ -162,7 +162,7 @@ $svgEmblemas = [
                                     </span>
                                 <?php elseif ($estadoCanje === 'solicitado'): ?>
                                     <span class="badge in-review" style="width: 100%; justify-content: center;">
-                                        Canje en revisión
+                                        En revisión docente<?= !empty($ins['canje_materia_nombre']) ? ' · ' . Security::e($ins['canje_materia_nombre']) : '' ?>
                                     </span>
                                 <?php else: ?>
                                     <button type="button"
@@ -263,20 +263,27 @@ $svgEmblemas = [
         <div class="benefit-tag" id="canjeBeneficioTexto" style="margin-bottom: 16px;"></div>
 
         <div class="form-group">
-            <label for="canjeMateriaSelect">¿En qué clase deseas aplicar este beneficio?</label>
-            <select class="form-control" name="materia_grupo_id" id="canjeMateriaSelect">
-                <option value="0">Aplicación general / Coordinación Académica</option>
-                <?php foreach ($clasesMenu as $cm): ?>
-                    <option value="<?= (int)$cm['id'] ?>">
-                        <?= Security::e($cm['nombre'] . ' — Grupo ' . $cm['grupo_codigo']) ?>
-                    </option>
-                <?php endforeach; ?>
+            <label for="canjeMateriaSelect">¿En qué materia deseas aplicar este beneficio? *</label>
+            <select class="form-control" name="materia_grupo_id" id="canjeMateriaSelect" required>
+                <?php if (empty($clasesMenu)): ?>
+                    <option value="">No tienes materias activas inscritas</option>
+                <?php else: ?>
+                    <option value="">Selecciona una materia...</option>
+                    <?php foreach ($clasesMenu as $cm): ?>
+                        <option value="<?= (int)$cm['id'] ?>">
+                            <?= Security::e($cm['nombre'] . ' — Grupo ' . $cm['grupo_codigo'] . ' (' . $cm['docente_nombre'] . ')') ?>
+                        </option>
+                    <?php endforeach; ?>
+                <?php endif; ?>
             </select>
+            <small style="display: block; margin-top: 6px; font-size: 11.5px; color: var(--text-muted);">
+                La solicitud se enviará directamente al docente titular de la materia que elijas para su aprobación.
+            </small>
         </div>
 
         <div style="display: flex; gap: 10px; margin-top: 18px;">
             <button type="button" class="btn-action-outline" style="flex: 1; justify-content: center;" onclick="cerrarModalCanje()">Cancelar</button>
-            <button type="submit" class="btn-action-primary" style="flex: 1; justify-content: center;">Enviar solicitud</button>
+            <button type="submit" class="btn-action-primary" style="flex: 1; justify-content: center;" <?= empty($clasesMenu) ? 'disabled' : '' ?>>Enviar al docente</button>
         </div>
     </form>
 </div>
@@ -314,6 +321,8 @@ $svgEmblemas = [
         document.getElementById('canjeInsigniaId').value            = btn.getAttribute('data-ins-id') || '';
         document.getElementById('canjeInsigniaNombre').textContent  = btn.getAttribute('data-ins-nombre') || '';
         document.getElementById('canjeBeneficioTexto').textContent  = 'Beneficio: ' + (btn.getAttribute('data-ins-beneficio') || '');
+        const sel = document.getElementById('canjeMateriaSelect');
+        if (sel) sel.value = '';
         document.getElementById('canjeModal').classList.add('active');
     }
 

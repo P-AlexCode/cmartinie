@@ -7,6 +7,7 @@ use App\Core\Theme;
 $configColegio = Theme::obtenerConfig();
 
 $usuario       = $_SESSION['usuario'] ?? [];
+$usuarioId     = (int)($usuario['id'] ?? 0);
 $nombreUsuario = $usuario['nombre_completo'] ?? 'Estudiante';
 $correoUsuario = $usuario['correo'] ?? '';
 $fotoUrl       = $usuario['foto_url'] ?? null;
@@ -73,7 +74,7 @@ $clasesAbierto = $paginaActiva === 'clase';
             </div>
             <button type="button" class="close-sidebar-btn" id="closeSidebarBtn" title="Ocultar menú lateral">
                 <svg class="icon-collapse-desktop" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 6 12 11 7"></polyline><polyline points="18 17 13 12 18 7"></polyline></svg>
-                 <svg class="icon-close-mobile" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                <svg class="icon-close-mobile" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
             </button>
         </div>
 
@@ -102,6 +103,10 @@ $clasesAbierto = $paginaActiva === 'clase';
             <a href="/alumno/historial" class="nav-item <?= $paginaActiva === 'historial' ? 'active' : '' ?>">Historial de evaluación</a>
             <a href="/alumno/insignias" class="nav-item <?= $paginaActiva === 'insignias' ? 'active' : '' ?>">Insignias</a>
             <a href="/alumno/personaje" class="nav-item <?= $paginaActiva === 'personaje' ? 'active' : '' ?>">Mi Águila</a>
+            <a href="/alumno/cuaderno" class="nav-item <?= $paginaActiva === 'cuaderno' ? 'active' : '' ?>">Mi Cuaderno ABP</a>
+            <a href="/alumno/minijuegos" class="nav-item <?= $paginaActiva === 'minijuegos' ? 'active' : '' ?>">Arcade del Águila</a>
+            <a href="/alumno/salon-fama" class="nav-item <?= $paginaActiva === 'salon_fama' ? 'active' : '' ?>">Salón de la Fama</a>
+            <a href="/perfil/alumno/<?= $usuarioId ?>" class="nav-item <?= $paginaActiva === 'perfil_publico' ? 'active' : '' ?>">Mi perfil público</a>
         </div>
 
         <div>
@@ -206,6 +211,10 @@ $clasesAbierto = $paginaActiva === 'clase';
                             </div>
                         </div>
                         <div class="profile-dropdown-body">
+                            <a href="/perfil/alumno/<?= $usuarioId ?>" class="dropdown-item">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 8px;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                                Ver mi perfil público
+                            </a>
                             <a href="/alumno/configuracion" class="dropdown-item">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 8px;"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
                                 Configuración de cuenta

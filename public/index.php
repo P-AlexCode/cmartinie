@@ -58,6 +58,9 @@ use App\Presenters\DocenteParticipacionPresenter;
 use App\Presenters\DirectivoGamificacionPresenter;
 use App\Presenters\DirectivoAdministradoresPresenter;
 use App\Presenters\DirectivoBitacoraPresenter;
+use App\Presenters\DocenteCanjesPresenter;
+use App\Presenters\PerfilPublicoPresenter;
+use App\Presenters\AlumnoZonaInteractivaPresenter;
 
 set_exception_handler(function (\Throwable $e) use ($esLocal): void {
     Security::logError('UnhandledException', $e);
@@ -230,10 +233,15 @@ $router->post('/alumno/insignias/canjear', [AlumnoGestionPresenter::class, 'soli
 
 $router->get('/directivo/gamificacion', [DirectivoGamificacionPresenter::class, 'index'], $rolesDir);
 $router->post('/directivo/gamificacion/canjes/resolver', [DirectivoGamificacionPresenter::class, 'resolverCanje'], $rolesDir);
+$router->post('/directivo/gamificacion/insignias/crear', [DirectivoGamificacionPresenter::class, 'crearInsignia'], $rolesDir);
 $router->post('/directivo/gamificacion/insignias/editar', [DirectivoGamificacionPresenter::class, 'actualizarInsignia'], $rolesDir);
 $router->post('/directivo/gamificacion/insignias/estado', [DirectivoGamificacionPresenter::class, 'cambiarEstadoInsignia'], $rolesDir);
+$router->post('/directivo/gamificacion/eventos/crear', [DirectivoGamificacionPresenter::class, 'crearEvento'], $rolesDir);
 $router->post('/directivo/gamificacion/eventos/editar', [DirectivoGamificacionPresenter::class, 'actualizarEvento'], $rolesDir);
+$router->post('/directivo/gamificacion/eventos/estado', [DirectivoGamificacionPresenter::class, 'cambiarEstadoEvento'], $rolesDir);
+$router->post('/directivo/gamificacion/niveles/crear', [DirectivoGamificacionPresenter::class, 'crearNivel'], $rolesDir);
 $router->post('/directivo/gamificacion/niveles/editar', [DirectivoGamificacionPresenter::class, 'actualizarNivel'], $rolesDir);
+$router->post('/directivo/gamificacion/niveles/estado', [DirectivoGamificacionPresenter::class, 'cambiarEstadoNivel'], $rolesDir);
 
 $router->get('/directivo/administradores', [DirectivoAdministradoresPresenter::class, 'index'], ['directivo']);
 $router->post('/directivo/administradores/crear', [DirectivoAdministradoresPresenter::class, 'crear'], ['directivo']);
@@ -247,5 +255,21 @@ $router->get('/comunicados/adjunto/{id}', [DirectivoComunicadosPresenter::class,
 $router->get('/directivo/bitacora', [DirectivoBitacoraPresenter::class, 'index'], ['directivo']);
 $router->get('/directivo/bitacora/exportar', [DirectivoBitacoraPresenter::class, 'exportar'], ['directivo']);
 $router->get('/directivo/bitacora/exportar-pdf', [DirectivoBitacoraPresenter::class, 'exportarPdf'], ['directivo']);
+
+$router->get('/docente/canjes', [DocenteCanjesPresenter::class, 'index'], ['docente']);
+$router->post('/docente/canjes/resolver', [DocenteCanjesPresenter::class, 'resolver'], ['docente']);
+
+$router->get('/perfil/alumno/{id}', [PerfilPublicoPresenter::class, 'verAlumno'], $todosRoles);
+$router->get('/alumno/salon-fama', [PerfilPublicoPresenter::class, 'salonFama'], ['alumno']);
+
+$router->post('/alumno/personaje/comprar', [AlumnoPersonajePresenter::class, 'comprarItem'], ['alumno']);
+$router->post('/alumno/personaje/comprar-escudo', [AlumnoPersonajePresenter::class, 'comprarEscudo'], ['alumno']);
+$router->post('/alumno/personaje/titulo', [AlumnoPersonajePresenter::class, 'cambiarTitulo'], ['alumno']);
+
+$router->get('/alumno/cuaderno', [AlumnoZonaInteractivaPresenter::class, 'cuaderno'], ['alumno']);
+$router->post('/alumno/cuaderno/guardar', [AlumnoZonaInteractivaPresenter::class, 'guardarCuaderno'], ['alumno']);
+$router->get('/alumno/minijuegos', [AlumnoZonaInteractivaPresenter::class, 'minijuegos'], ['alumno']);
+$router->post('/alumno/minijuegos/iniciar', [AlumnoZonaInteractivaPresenter::class, 'iniciarPartida'], ['alumno']);
+$router->post('/alumno/minijuegos/finalizar', [AlumnoZonaInteractivaPresenter::class, 'finalizarPartida'], ['alumno']);
 
 $router->dispatch();
